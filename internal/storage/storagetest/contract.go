@@ -1,0 +1,201 @@
+// Package storagetest provides a shared contract test suite for storage.Engine
+// implementations. It is a regular package (not _test.go) so that other
+// packages can import it from their own tests.
+package storagetest
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/rattlesnake2478/memory_cache_go/internal/storage"
+)
+
+// RunContractTests runs the full Engine contract against the implementation
+// produced by newEngine. Call it from your implementation's _test.go file.
+func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
+	t.Helper()
+
+	t.Run("GetMissing", func(t *testing.T) {
+		testGetMissing(t, newEngine())
+	})
+	t.Run("SetGet", func(t *testing.T) {
+		testSetGet(t, newEngine())
+	})
+	t.Run("SetOverwrite", func(t *testing.T) {
+		testSetOverwrite(t, newEngine())
+	})
+	t.Run("SetEmptyValue", func(t *testing.T) {
+		testSetEmptyValue(t, newEngine())
+	})
+	t.Run("Del", func(t *testing.T) {
+		testDel(t, newEngine())
+	})
+	t.Run("DelMissing", func(t *testing.T) {
+		testDelMissing(t, newEngine())
+	})
+	t.Run("ExpireThenGetAfterDeadline", func(t *testing.T) {
+		testExpireThenGetAfterDeadline(t, newEngine())
+	})
+	t.Run("ExpireMissing", func(t *testing.T) {
+		testExpireMissing(t, newEngine())
+	})
+	t.Run("ExpireNonPositiveDeletes", func(t *testing.T) {
+		testExpireNonPositiveDeletes(t, newEngine())
+	})
+	t.Run("ExpireResetsTTL", func(t *testing.T) {
+		testExpireResetsTTL(t, newEngine())
+	})
+	t.Run("Len", func(t *testing.T) {
+		testLen(t, newEngine())
+	})
+	t.Run("SetCopiesInput", func(t *testing.T) {
+		testSetCopiesInput(t, newEngine())
+	})
+	t.Run("GetCopiesOutput", func(t *testing.T) {
+		testGetCopiesOutput(t, newEngine())
+	})
+}
+
+// --- individual contract cases ---
+
+func testGetMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	_, ok := e.Get("nope")
+	assert.False(t, ok, "Get on missing key must return ok=false")
+}
+
+func testSetGet(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	got, ok := e.Get("k")
+	require.True(t, ok, "Get after Set must return ok=true")
+	assert.Equal(t, []byte("v"), got)
+}
+
+func testSetOverwrite(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v1"))
+	e.Set("k", []byte("v2"))
+
+	got, ok := e.Get("k")
+	require.True(t, ok)
+	assert.Equal(t, []byte("v2"), got, "second Set must overwrite the first")
+}
+
+func testSetEmptyValue(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte{})
+	got, ok := e.Get("k")
+	require.True(t, ok, "empty value must still count as present")
+	assert.Empty(t, got, "empty value must round-trip as empty")
+}
+
+func testDel(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	assert.True(t, e.Del("k"), "Del on existing key must return true")
+	assert.False(t, e.Del("k"), "Del on already-deleted key must return false")
+
+	_, ok := e.Get("k")
+	assert.False(t, ok, "Get after Del must return ok=false")
+}
+
+func testDelMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	assert.False(t, e.Del("nope"), "Del on missing key must return false")
+}
+
+func testExpireThenGetAfterDeadline(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	require.True(t, e.Expire("k", 20*time.Millisecond))
+
+	_, ok := e.Get("k")
+	require.True(t, ok, "key must still be present before TTL deadline")
+
+	time.Sleep(40 * time.Millisecond)
+
+	_, ok = e.Get("k")
+	assert.False(t, ok, "key must be gone after TTL deadline")
+}
+
+func testExpireMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	assert.False(t, e.Expire("nope", time.Second), "Expire on missing key must return false")
+}
+
+func testExpireNonPositiveDeletes(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	require.True(t, e.Expire("k", 0))
+	_, ok := e.Get("k")
+	assert.False(t, ok, "Expire(0) must delete the key")
+
+	e.Set("k2", []byte("v"))
+	require.True(t, e.Expire("k2", -time.Second))
+	_, ok = e.Get("k2")
+	assert.False(t, ok, "Expire(negative) must delete the key")
+}
+
+func testExpireResetsTTL(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	require.True(t, e.Expire("k", 10*time.Millisecond))
+	require.True(t, e.Expire("k", time.Hour), "Expire must overwrite previous TTL")
+
+	time.Sleep(30 * time.Millisecond)
+	_, ok := e.Get("k")
+	assert.True(t, ok, "key must survive after TTL extension")
+}
+
+func testLen(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	assert.Zero(t, e.Len(), "new engine must report Len=0")
+
+	e.Set("a", []byte("1"))
+	e.Set("b", []byte("2"))
+	assert.Equal(t, 2, e.Len())
+
+	e.Del("a")
+	assert.Equal(t, 1, e.Len())
+
+	// Overwriting must not change Len.
+	e.Set("b", []byte("3"))
+	assert.Equal(t, 1, e.Len(), "Set on existing key must not change Len")
+}
+
+func testSetCopiesInput(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	buf := []byte("v")
+	e.Set("k", buf)
+	buf[0] = 'X'
+
+	got, _ := e.Get("k")
+	assert.Equal(t, []byte("v"), got, "mutating caller's slice must not affect stored value")
+}
+
+func testGetCopiesOutput(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+	got, _ := e.Get("k")
+	got[0] = 'X'
+
+	got2, _ := e.Get("k")
+	assert.Equal(t, []byte("v"), got2, "mutating returned slice must not affect stored value")
+}

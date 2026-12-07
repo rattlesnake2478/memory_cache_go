@@ -7,4 +7,5 @@ type Engine interface {
 	Set(key string, value []byte)
 	Del(key string) (deleted bool)
 	Expire(key string, ttl time.Duration) (ok bool)
+	Len() int
 }
