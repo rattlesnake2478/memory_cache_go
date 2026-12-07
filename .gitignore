@@ -1,0 +1,30 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Fuzz corpus is committed, but generated crash files are not
+# (testdata/fuzz/ is tracked; only temporary artifacts ignored)
+testdata/fuzz/**/crash-*
+testdata/fuzz/**/oom-*
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local env
+.env
