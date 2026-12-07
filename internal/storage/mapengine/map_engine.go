@@ -1,0 +1,102 @@
+package mapengine
+
+import (
+	"sync"
+	"time"
+)
+
+type entry struct {
+	expiresAt time.Time
+	value     []byte
+}
+
+type MapEngine struct {
+	data map[string]entry
+	mu   sync.RWMutex
+}
+
+func expired(e entry, now time.Time) bool {
+	return !e.expiresAt.IsZero() && now.After(e.expiresAt)
+}
+
+func copyBytes(src []byte) []byte {
+	copied := make([]byte, len(src))
+	copy(copied, src)
+	return copied
+}
+
+func New() *MapEngine {
+	return &MapEngine{data: make(map[string]entry)}
+}
+
+func (e *MapEngine) Get(key string) (value []byte, ok bool) {
+	e.mu.RLock()
+	val, ok := e.data[key]
+	e.mu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+
+	// Fast path - no ttl specified
+	if val.expiresAt.IsZero() {
+		return copyBytes(val.value), true
+	}
+
+	// Slow path - check expiry
+	now := time.Now()
+	if expired(val, now) {
+		e.mu.Lock()
+		val, ok := e.data[key]
+		if ok && expired(val, now) {
+			delete(e.data, key)
+		}
+		e.mu.Unlock()
+		return nil, false
+	}
+	return copyBytes(val.value), true
+}
+
+func (e *MapEngine) Set(key string, value []byte) {
+	cValue := make([]byte, len(value))
+	copy(cValue, value)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.data[key] = entry{value: cValue}
+}
+
+func (e *MapEngine) Del(key string) (deleted bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_, ok := e.data[key]
+	if ok {
+		delete(e.data, key)
+	}
+	return ok
+}
+
+func (e *MapEngine) Expire(key string, ttl time.Duration) (ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	value, ok := e.data[key]
+	if !ok {
+		return ok
+	}
+
+	now := time.Now()
+	if expired(value, now) {
+		delete(e.data, key)
+		return ok
+	}
+
+	value.expiresAt = time.Now().Add(ttl)
+	e.data[key] = value
+
+	return true
+}
+
+func (e *MapEngine) Len() int {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return len(e.data)
+}
