@@ -1,0 +1,124 @@
+package command_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/rattlesnake2478/memory_cache_go/internal/command"
+	"github.com/rattlesnake2478/memory_cache_go/internal/protocol/resp2"
+	"github.com/rattlesnake2478/memory_cache_go/internal/storage/mapengine"
+)
+
+func newRegistry() *command.Registry {
+	return command.New(mapengine.New())
+}
+
+func TestSetThenGet(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+	assert.Equal(t, resp2.SimpleString("OK"), resp)
+
+	resp = r.Dispatch("GET", [][]byte{[]byte("k")})
+	assert.Equal(t, resp2.BulkString([]byte("v")), resp)
+}
+
+func TestGetMissingReturnsNilBulk(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("GET", [][]byte{[]byte("nope")})
+	assert.Equal(t, resp2.BulkString(nil), resp)
+}
+
+func TestSetWrongArgs(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("SET", [][]byte{[]byte("k")})
+	assert.Equal(t, resp2.Error("ERR wrong number of arguments for 'set' command"), resp)
+}
+
+func TestGetWrongArgs(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("GET", [][]byte{})
+	assert.Equal(t, resp2.Error("ERR wrong number of arguments for 'get' command"), resp)
+}
+
+func TestDelWrongArgs(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("DEL", [][]byte{})
+	assert.Equal(t, resp2.Error("ERR wrong number of arguments for 'del' command"), resp)
+}
+
+func TestDel(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	assert.Equal(t, resp2.Integer(1), r.Dispatch("DEL", [][]byte{[]byte("k")}))
+	assert.Equal(t, resp2.Integer(0), r.Dispatch("DEL", [][]byte{[]byte("k")}))
+}
+
+func TestExpire(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	assert.Equal(t, resp2.Integer(1), r.Dispatch("EXPIRE", [][]byte{[]byte("k"), []byte("10")}))
+	assert.Equal(t, resp2.Integer(0), r.Dispatch("EXPIRE", [][]byte{[]byte("nope"), []byte("10")}))
+}
+
+func TestExpireNonPositiveDeletes(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	assert.Equal(t, resp2.Integer(1), r.Dispatch("EXPIRE", [][]byte{[]byte("k"), []byte("0")}))
+	assert.Equal(t, resp2.BulkString(nil), r.Dispatch("GET", [][]byte{[]byte("k")}))
+}
+
+func TestExpireInvalidInteger(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	resp := r.Dispatch("EXPIRE", [][]byte{[]byte("k"), []byte("notanumber")})
+	assert.Equal(t, resp2.Error("ERR value is not an integer or out of range"), resp)
+
+	// Key must still exist after a failed EXPIRE.
+	assert.Equal(t, resp2.BulkString([]byte("v")), r.Dispatch("GET", [][]byte{[]byte("k")}))
+}
+
+func TestUnknownCommand(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("FOO", [][]byte{})
+	assert.Equal(t, resp2.Error("ERR unknown command 'FOO'"), resp)
+}
+
+func TestCommandCaseInsensitive(t *testing.T) {
+	r := newRegistry()
+
+	r.Dispatch("set", [][]byte{[]byte("k"), []byte("v")})
+	resp := r.Dispatch("GeT", [][]byte{[]byte("k")})
+	assert.Equal(t, resp2.BulkString([]byte("v")), resp)
+}
+
+func TestSetEmptyValue(t *testing.T) {
+	r := newRegistry()
+
+	resp := r.Dispatch("SET", [][]byte{[]byte("k"), []byte{}})
+	assert.Equal(t, resp2.SimpleString("OK"), resp)
+
+	got := r.Dispatch("GET", [][]byte{[]byte("k")})
+	// Empty value must round-trip as an empty bulk, not as nil bulk.
+	require.IsType(t, resp2.BulkString(nil), got)
+	assert.Equal(t, resp2.BulkString([]byte{}), got)
+}
+
+func TestExpireOverflow(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	resp := r.Dispatch("EXPIRE", [][]byte{[]byte("k"), []byte("99999999999999999999")})
+	assert.Equal(t, resp2.Error("ERR value is not an integer or out of range"), resp)
+}
