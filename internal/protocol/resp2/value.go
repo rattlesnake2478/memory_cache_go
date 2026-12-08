@@ -25,6 +25,10 @@ type ErrorValue struct {
 	msg string
 }
 
+func (v ErrorValue) Message() string {
+	return v.msg
+}
+
 func (v ErrorValue) WriteTo(w io.Writer) (int64, error) {
 	n, err := fmt.Fprintf(w, "-%s\r\n", v.msg)
 	return int64(n), err
@@ -41,6 +45,10 @@ func (v IntegerValue) WriteTo(w io.Writer) (int64, error) {
 
 type BulkStringValue struct {
 	b []byte
+}
+
+func (v BulkStringValue) Bytes() []byte {
+	return v.b
 }
 
 func (v BulkStringValue) WriteTo(w io.Writer) (int64, error) {
@@ -67,6 +75,10 @@ func (v BulkStringValue) WriteTo(w io.Writer) (int64, error) {
 
 type ArrayValue struct {
 	items []Value
+}
+
+func (v ArrayValue) Items() []Value {
+	return v.items
 }
 
 func (v ArrayValue) WriteTo(w io.Writer) (int64, error) {
