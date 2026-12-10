@@ -28,6 +28,7 @@ func New(e storage.Engine) *Registry {
 	registry.handlers["SET"] = handleSet(e)
 	registry.handlers["DEL"] = handleDel(e)
 	registry.handlers["EXPIRE"] = handleExpire(e)
+	registry.handlers["TTL"] = handleTTL(e)
 
 	return &registry
 }

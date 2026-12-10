@@ -3,6 +3,8 @@ package mapengine
 import (
 	"sync"
 	"time"
+
+	"github.com/rattlesnake2478/memory_cache_go/internal/storage"
 )
 
 type entry struct {
@@ -94,6 +96,28 @@ func (e *MapEngine) Expire(key []byte, ttl time.Duration) (ok bool) {
 	e.data[string(key)] = value
 
 	return true
+}
+
+func (e *MapEngine) Ttl(key []byte) (remaining time.Duration, state storage.ExpiryState) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	value, ok := e.data[string(key)]
+	if !ok {
+		return time.Duration(0), storage.ExpiryMissing
+	}
+
+	if value.expiresAt.IsZero() {
+		return time.Duration(0), storage.ExpiryPersistent
+	}
+
+	now := time.Now()
+	if expired(value, now) {
+		delete(e.data, string(key))
+		return time.Duration(0), storage.ExpiryMissing
+	}
+	duration := value.expiresAt.Sub(now)
+	return duration, storage.ExpiryExpiring
 }
 
 func (e *MapEngine) Len() int {

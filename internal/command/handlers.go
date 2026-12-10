@@ -65,3 +65,26 @@ func handleExpire(e storage.Engine) Handler {
 		return resp2.Integer(0)
 	}
 }
+
+// TTL key seconds
+// → integer -2 if key is expired or not exists
+// → integer -1 if key is persistent
+// → integer - seconds value of key expiration
+func handleTTL(e storage.Engine) Handler {
+	return func(args [][]byte) resp2.Value {
+		if len(args) != 1 {
+			return resp2.Error("ERR wrong number of arguments for 'ttl' command")
+		}
+
+		remaining, state := e.Ttl(args[0])
+
+		switch state {
+		case storage.ExpiryMissing:
+			return resp2.Integer(-2)
+		case storage.ExpiryPersistent:
+			return resp2.Integer(-1)
+		default:
+			return resp2.Integer(int64(remaining / time.Second))
+		}
+	}
+}

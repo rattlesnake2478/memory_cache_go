@@ -60,6 +60,21 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("ExpireResetsTTL", func(t *testing.T) {
 		testExpireResetsTTL(t, newEngine())
 	})
+	t.Run("TTLMissing", func(t *testing.T) {
+		testTTLMissing(t, newEngine())
+	})
+	t.Run("TTLPersistent", func(t *testing.T) {
+		testTTLPersistent(t, newEngine())
+	})
+	t.Run("TTLExpiring", func(t *testing.T) {
+		testTTLExpiring(t, newEngine())
+	})
+	t.Run("TTLExpiredRemovesKey", func(t *testing.T) {
+		testTTLExpiredRemovesKey(t, newEngine())
+	})
+	t.Run("SetClearsTTL", func(t *testing.T) {
+		testSetClearsTTL(t, newEngine())
+	})
 	t.Run("Len", func(t *testing.T) {
 		testLen(t, newEngine())
 	})
@@ -234,6 +249,61 @@ func testExpireResetsTTL(t *testing.T, e storage.Engine) {
 	time.Sleep(30 * time.Millisecond)
 	_, ok := e.Get(key)
 	assert.True(t, ok, "key must survive after TTL extension")
+}
+
+func testTTLMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	_, state := e.Ttl([]byte("nope"))
+	assert.Equal(t, storage.ExpiryMissing, state)
+}
+
+func testTTLPersistent(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+
+	_, state := e.Ttl(key)
+	assert.Equal(t, storage.ExpiryPersistent, state)
+}
+
+func testTTLExpiring(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, time.Hour))
+
+	remaining, state := e.Ttl(key)
+	assert.Equal(t, storage.ExpiryExpiring, state)
+	assert.Greater(t, remaining, 59*time.Minute)
+	assert.LessOrEqual(t, remaining, time.Hour)
+}
+
+func testTTLExpiredRemovesKey(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, 10*time.Millisecond))
+	time.Sleep(20 * time.Millisecond)
+
+	_, state := e.Ttl(key)
+	assert.Equal(t, storage.ExpiryMissing, state)
+	assert.Zero(t, e.Len(), "TTL must lazily remove an expired key")
+}
+
+func testSetClearsTTL(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v1"))
+	require.True(t, e.Expire(key, time.Hour))
+	e.Set(key, []byte("v2"))
+
+	_, state := e.Ttl(key)
+	assert.Equal(t, storage.ExpiryPersistent, state)
 }
 
 func testLen(t *testing.T, e storage.Engine) {

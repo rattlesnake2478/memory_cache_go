@@ -141,6 +141,35 @@ func TestDelMultipleOverWire(t *testing.T) {
 	assert.Equal(t, resp2.BulkString([]byte("v")), recv(t, r))
 }
 
+func TestTTLOverWire(t *testing.T) {
+	addr := startServer(t)
+	_, r, w := dial(t, addr)
+
+	send(t, w, "TTL", "missing")
+	assert.Equal(t, resp2.Integer(-2), recv(t, r))
+
+	send(t, w, "SET", "k", "v")
+	assert.Equal(t, resp2.SimpleString("OK"), recv(t, r))
+	send(t, w, "TTL", "k")
+	assert.Equal(t, resp2.Integer(-1), recv(t, r))
+
+	send(t, w, "EXPIRE", "k", "10")
+	assert.Equal(t, resp2.Integer(1), recv(t, r))
+	send(t, w, "TTL", "k")
+	ttl := recv(t, r)
+	_, ok := ttl.(resp2.IntegerValue)
+	require.True(t, ok, "TTL must return a RESP integer")
+	assert.Contains(t, []resp2.Value{
+		resp2.Integer(9),
+		resp2.Integer(10),
+	}, ttl)
+
+	send(t, w, "EXPIRE", "k", "0")
+	assert.Equal(t, resp2.Integer(1), recv(t, r))
+	send(t, w, "TTL", "k")
+	assert.Equal(t, resp2.Integer(-2), recv(t, r))
+}
+
 func TestPipelinedCommands(t *testing.T) {
 	addr := startServer(t)
 	conn, r, _ := dial(t, addr)
