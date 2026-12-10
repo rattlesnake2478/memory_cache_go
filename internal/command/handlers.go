@@ -1,9 +1,9 @@
 package command
 
 import (
-	"strconv"
 	"time"
 
+	"github.com/rattlesnake2478/memory_cache_go/internal/intparse"
 	"github.com/rattlesnake2478/memory_cache_go/internal/protocol/resp2"
 	"github.com/rattlesnake2478/memory_cache_go/internal/storage"
 )
@@ -15,8 +15,7 @@ func handleGet(e storage.Engine) Handler {
 		if len(args) != 1 {
 			return resp2.Error("ERR wrong number of arguments for 'get' command")
 		}
-		key := string(args[0])
-		res, ok := e.Get(key)
+		res, ok := e.Get(args[0])
 		if !ok {
 			return resp2.BulkString(nil)
 		}
@@ -31,9 +30,7 @@ func handleSet(e storage.Engine) Handler {
 		if len(args) != 2 {
 			return resp2.Error("ERR wrong number of arguments for 'set' command")
 		}
-		key := string(args[0])
-		value := args[1]
-		e.Set(key, value)
+		e.Set(args[0], args[1])
 		return resp2.SimpleString("OK")
 	}
 }
@@ -45,11 +42,7 @@ func handleDel(e storage.Engine) Handler {
 		if len(args) < 1 {
 			return resp2.Error("ERR wrong number of arguments for 'del' command")
 		}
-		keys := make([]string, len(args))
-		for idx, key := range args {
-			keys[idx] = string(key)
-		}
-		return resp2.Integer(int64(e.Del(keys...)))
+		return resp2.Integer(int64(e.Del(args...)))
 	}
 }
 
@@ -61,14 +54,12 @@ func handleExpire(e storage.Engine) Handler {
 		if len(args) != 2 {
 			return resp2.Error("ERR wrong number of arguments for 'expire' command")
 		}
-		key := string(args[0])
-		value := string(args[1])
-		ttl, err := strconv.ParseInt(value, 10, 32)
+		ttl, err := intparse.ParseInt32(args[1])
 		if err != nil {
 			return resp2.Error("ERR value is not an integer or out of range")
 		}
 
-		if ok := e.Expire(key, time.Second*time.Duration(ttl)); ok {
+		if ok := e.Expire(args[0], time.Second*time.Duration(ttl)); ok {
 			return resp2.Integer(1)
 		}
 		return resp2.Integer(0)

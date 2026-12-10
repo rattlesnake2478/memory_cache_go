@@ -15,11 +15,12 @@ func BenchmarkSet(b *testing.B) {
 	for _, size := range benchSizes {
 		b.Run(fmt.Sprintf("size=%d", size), func(b *testing.B) {
 			e := New()
+			key := []byte("key")
 			val := make([]byte, size)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				e.Set("key", val)
+				e.Set(key, val)
 			}
 		})
 	}
@@ -29,12 +30,13 @@ func BenchmarkGet(b *testing.B) {
 	for _, size := range benchSizes {
 		b.Run(fmt.Sprintf("size=%d", size), func(b *testing.B) {
 			e := New()
+			key := []byte("key")
 			val := make([]byte, size)
-			e.Set("key", val)
+			e.Set(key, val)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				e.Get("key")
+				e.Get(key)
 			}
 		})
 	}
@@ -42,43 +44,47 @@ func BenchmarkGet(b *testing.B) {
 
 func BenchmarkGetMissing(b *testing.B) {
 	e := New()
+	key := []byte("nope")
 	b.ReportAllocs()
 
 	for b.Loop() {
-		e.Get("nope")
+		e.Get(key)
 	}
 }
 
 func BenchmarkDel(b *testing.B) {
 	e := New()
+	key := []byte("key")
 	b.ReportAllocs()
 
 	for b.Loop() {
-		e.Set("key", []byte("v"))
-		e.Del("key")
+		e.Set(key, []byte("v"))
+		e.Del(key)
 	}
 }
 
 func BenchmarkExpire(b *testing.B) {
 	e := New()
-	e.Set("key", []byte("v"))
+	key := []byte("key")
+	e.Set(key, []byte("v"))
 	b.ReportAllocs()
 
 	for b.Loop() {
-		e.Expire("key", time.Hour)
+		e.Expire(key, time.Hour)
 	}
 }
 
 // Get on expired - check that lazy-check is costly
 func BenchmarkGetExpired(b *testing.B) {
 	e := New()
-	e.Set("key", []byte("v"))
-	e.Expire("key", time.Nanosecond)
+	key := []byte("key")
+	e.Set(key, []byte("v"))
+	e.Expire(key, time.Nanosecond)
 	time.Sleep(time.Millisecond)
 	b.ReportAllocs()
 
 	for b.Loop() {
-		e.Get("key")
+		e.Get(key)
 	}
 }
 
@@ -91,7 +97,7 @@ func BenchmarkSetParallelDifferentKeys(b *testing.B) {
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		id := counter.Add(1)
-		key := fmt.Sprintf("key-%d", id)
+		key := []byte(fmt.Sprintf("key-%d", id))
 		for pb.Next() {
 			e.Set(key, val)
 		}
@@ -100,28 +106,31 @@ func BenchmarkSetParallelDifferentKeys(b *testing.B) {
 
 func BenchmarkSetParallelSameKey(b *testing.B) {
 	e := New()
+	key := []byte("key")
 	val := []byte("v")
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			e.Set("key", val)
+			e.Set(key, val)
 		}
 	})
 }
 
 func BenchmarkGetParallel(b *testing.B) {
 	e := New()
-	e.Set("key", []byte("v"))
+	key := []byte("key")
+	e.Set(key, []byte("v"))
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			e.Get("key")
+			e.Get(key)
 		}
 	})
 }
 
 func BenchmarkMixedParallel(b *testing.B) {
 	e := New()
+	key := []byte("key")
 	val := []byte("v")
 	var n atomic.Uint64
 	b.ReportAllocs()
@@ -130,11 +139,11 @@ func BenchmarkMixedParallel(b *testing.B) {
 			i := n.Add(1)
 			switch i % 10 {
 			case 0:
-				e.Set("key", val)
+				e.Set(key, val)
 			case 1:
-				e.Del("key")
+				e.Del(key)
 			default:
-				e.Get("key")
+				e.Get(key)
 			}
 		}
 	})

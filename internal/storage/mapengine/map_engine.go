@@ -29,9 +29,9 @@ func New() *MapEngine {
 	return &MapEngine{data: make(map[string]entry)}
 }
 
-func (e *MapEngine) Get(key string) (value []byte, ok bool) {
+func (e *MapEngine) Get(key []byte) (value []byte, ok bool) {
 	e.mu.RLock()
-	val, ok := e.data[key]
+	val, ok := e.data[string(key)]
 	e.mu.RUnlock()
 	if !ok {
 		return nil, false
@@ -46,9 +46,9 @@ func (e *MapEngine) Get(key string) (value []byte, ok bool) {
 	now := time.Now()
 	if expired(val, now) {
 		e.mu.Lock()
-		val, ok := e.data[key]
+		val, ok := e.data[string(key)]
 		if ok && expired(val, now) {
-			delete(e.data, key)
+			delete(e.data, string(key))
 		}
 		e.mu.Unlock()
 		return nil, false
@@ -56,42 +56,42 @@ func (e *MapEngine) Get(key string) (value []byte, ok bool) {
 	return copyBytes(val.value), true
 }
 
-func (e *MapEngine) Set(key string, value []byte) {
+func (e *MapEngine) Set(key []byte, value []byte) {
 	cValue := make([]byte, len(value))
 	copy(cValue, value)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.data[key] = entry{value: cValue}
+	e.data[string(key)] = entry{value: cValue}
 }
 
-func (e *MapEngine) Del(keys ...string) (deleted int) {
+func (e *MapEngine) Del(keys ...[]byte) (deleted int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	before := len(e.data)
 	for _, key := range keys {
-		delete(e.data, key)
+		delete(e.data, string(key))
 	}
 
 	return before - len(e.data)
 }
 
-func (e *MapEngine) Expire(key string, ttl time.Duration) (ok bool) {
+func (e *MapEngine) Expire(key []byte, ttl time.Duration) (ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	value, ok := e.data[key]
+	value, ok := e.data[string(key)]
 	if !ok {
 		return ok
 	}
 
 	now := time.Now()
 	if expired(value, now) {
-		delete(e.data, key)
+		delete(e.data, string(key))
 		return ok
 	}
 
 	value.expiresAt = time.Now().Add(ttl)
-	e.data[key] = value
+	e.data[string(key)] = value
 
 	return true
 }

@@ -30,6 +30,9 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("SetEmptyValue", func(t *testing.T) {
 		testSetEmptyValue(t, newEngine())
 	})
+	t.Run("BinaryKey", func(t *testing.T) {
+		testBinaryKey(t, newEngine())
+	})
 	t.Run("Del", func(t *testing.T) {
 		testDel(t, newEngine())
 	})
@@ -63,6 +66,9 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("SetCopiesInput", func(t *testing.T) {
 		testSetCopiesInput(t, newEngine())
 	})
+	t.Run("SetCopiesKey", func(t *testing.T) {
+		testSetCopiesKey(t, newEngine())
+	})
 	t.Run("GetCopiesOutput", func(t *testing.T) {
 		testGetCopiesOutput(t, newEngine())
 	})
@@ -73,15 +79,16 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 func testGetMissing(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	_, ok := e.Get("nope")
+	_, ok := e.Get([]byte("nope"))
 	assert.False(t, ok, "Get on missing key must return ok=false")
 }
 
 func testSetGet(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	got, ok := e.Get("k")
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	got, ok := e.Get(key)
 	require.True(t, ok, "Get after Set must return ok=true")
 	assert.Equal(t, []byte("v"), got)
 }
@@ -89,10 +96,11 @@ func testSetGet(t *testing.T, e storage.Engine) {
 func testSetOverwrite(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v1"))
-	e.Set("k", []byte("v2"))
+	key := []byte("k")
+	e.Set(key, []byte("v1"))
+	e.Set(key, []byte("v2"))
 
-	got, ok := e.Get("k")
+	got, ok := e.Get(key)
 	require.True(t, ok)
 	assert.Equal(t, []byte("v2"), got, "second Set must overwrite the first")
 }
@@ -100,56 +108,73 @@ func testSetOverwrite(t *testing.T, e storage.Engine) {
 func testSetEmptyValue(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte{})
-	got, ok := e.Get("k")
+	key := []byte("k")
+	e.Set(key, []byte{})
+	got, ok := e.Get(key)
 	require.True(t, ok, "empty value must still count as present")
 	assert.Empty(t, got, "empty value must round-trip as empty")
+}
+
+func testBinaryKey(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte{0x00, 0xFF, 0x7F, 'k'}
+	e.Set(key, []byte("v"))
+
+	got, ok := e.Get(key)
+	require.True(t, ok, "binary key must round-trip")
+	assert.Equal(t, []byte("v"), got)
 }
 
 func testDel(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	assert.Equal(t, 1, e.Del("k"), "Del on existing key must return 1")
-	assert.Zero(t, e.Del("k"), "Del on already-deleted key must return 0")
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	assert.Equal(t, 1, e.Del(key), "Del on existing key must return 1")
+	assert.Zero(t, e.Del(key), "Del on already-deleted key must return 0")
 
-	_, ok := e.Get("k")
+	_, ok := e.Get(key)
 	assert.False(t, ok, "Get after Del must return ok=false")
 }
 
 func testDelMissing(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	assert.Zero(t, e.Del("nope"), "Del on missing key must return 0")
+	assert.Zero(t, e.Del([]byte("nope")), "Del on missing key must return 0")
 }
 
 func testDelMultiple(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("a", []byte("1"))
-	e.Set("b", []byte("2"))
-	e.Set("keep", []byte("3"))
+	a := []byte("a")
+	b := []byte("b")
+	keep := []byte("keep")
+	e.Set(a, []byte("1"))
+	e.Set(b, []byte("2"))
+	e.Set(keep, []byte("3"))
 
-	deleted := e.Del("a", "b", "missing")
+	deleted := e.Del(a, b, []byte("missing"))
 	assert.Equal(t, 2, deleted, "Del must count only existing keys")
 
-	_, ok := e.Get("a")
+	_, ok := e.Get(a)
 	assert.False(t, ok, "first requested key must be deleted")
-	_, ok = e.Get("b")
+	_, ok = e.Get(b)
 	assert.False(t, ok, "second requested key must be deleted")
-	_, ok = e.Get("keep")
+	_, ok = e.Get(keep)
 	assert.True(t, ok, "keys not passed to Del must remain")
 }
 
 func testDelDuplicateKeys(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
+	key := []byte("k")
+	e.Set(key, []byte("v"))
 
-	deleted := e.Del("k", "k")
+	deleted := e.Del(key, key)
 	assert.Equal(t, 1, deleted, "a duplicate key must be counted only once")
 
-	_, ok := e.Get("k")
+	_, ok := e.Get(key)
 	assert.False(t, ok, "duplicate-key Del must remove the key")
 }
 
@@ -163,47 +188,51 @@ func testDelNoKeys(t *testing.T, e storage.Engine) {
 func testExpireThenGetAfterDeadline(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	require.True(t, e.Expire("k", 20*time.Millisecond))
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, 20*time.Millisecond))
 
-	_, ok := e.Get("k")
+	_, ok := e.Get(key)
 	require.True(t, ok, "key must still be present before TTL deadline")
 
 	time.Sleep(40 * time.Millisecond)
 
-	_, ok = e.Get("k")
+	_, ok = e.Get(key)
 	assert.False(t, ok, "key must be gone after TTL deadline")
 }
 
 func testExpireMissing(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	assert.False(t, e.Expire("nope", time.Second), "Expire on missing key must return false")
+	assert.False(t, e.Expire([]byte("nope"), time.Second), "Expire on missing key must return false")
 }
 
 func testExpireNonPositiveDeletes(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	require.True(t, e.Expire("k", 0))
-	_, ok := e.Get("k")
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, 0))
+	_, ok := e.Get(key)
 	assert.False(t, ok, "Expire(0) must delete the key")
 
-	e.Set("k2", []byte("v"))
-	require.True(t, e.Expire("k2", -time.Second))
-	_, ok = e.Get("k2")
+	key2 := []byte("k2")
+	e.Set(key2, []byte("v"))
+	require.True(t, e.Expire(key2, -time.Second))
+	_, ok = e.Get(key2)
 	assert.False(t, ok, "Expire(negative) must delete the key")
 }
 
 func testExpireResetsTTL(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	require.True(t, e.Expire("k", 10*time.Millisecond))
-	require.True(t, e.Expire("k", time.Hour), "Expire must overwrite previous TTL")
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, 10*time.Millisecond))
+	require.True(t, e.Expire(key, time.Hour), "Expire must overwrite previous TTL")
 
 	time.Sleep(30 * time.Millisecond)
-	_, ok := e.Get("k")
+	_, ok := e.Get(key)
 	assert.True(t, ok, "key must survive after TTL extension")
 }
 
@@ -212,15 +241,17 @@ func testLen(t *testing.T, e storage.Engine) {
 
 	assert.Zero(t, e.Len(), "new engine must report Len=0")
 
-	e.Set("a", []byte("1"))
-	e.Set("b", []byte("2"))
+	a := []byte("a")
+	b := []byte("b")
+	e.Set(a, []byte("1"))
+	e.Set(b, []byte("2"))
 	assert.Equal(t, 2, e.Len())
 
-	e.Del("a")
+	e.Del(a)
 	assert.Equal(t, 1, e.Len())
 
 	// Overwriting must not change Len.
-	e.Set("b", []byte("3"))
+	e.Set(b, []byte("3"))
 	assert.Equal(t, 1, e.Len(), "Set on existing key must not change Len")
 }
 
@@ -228,20 +259,34 @@ func testSetCopiesInput(t *testing.T, e storage.Engine) {
 	t.Helper()
 
 	buf := []byte("v")
-	e.Set("k", buf)
+	key := []byte("k")
+	e.Set(key, buf)
 	buf[0] = 'X'
 
-	got, _ := e.Get("k")
+	got, _ := e.Get(key)
 	assert.Equal(t, []byte("v"), got, "mutating caller's slice must not affect stored value")
+}
+
+func testSetCopiesKey(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	key[0] = 'X'
+
+	got, ok := e.Get([]byte("k"))
+	require.True(t, ok, "mutating the input key must not change the stored key")
+	assert.Equal(t, []byte("v"), got)
 }
 
 func testGetCopiesOutput(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	e.Set("k", []byte("v"))
-	got, _ := e.Get("k")
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	got, _ := e.Get(key)
 	got[0] = 'X'
 
-	got2, _ := e.Get("k")
+	got2, _ := e.Get(key)
 	assert.Equal(t, []byte("v"), got2, "mutating returned slice must not affect stored value")
 }

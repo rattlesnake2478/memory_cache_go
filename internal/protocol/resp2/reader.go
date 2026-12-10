@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+
+	"github.com/rattlesnake2478/memory_cache_go/internal/intparse"
 )
 
 const maxBulkLen = 512 * 1024 * 1024 // 512 MB, like Redis default
@@ -86,42 +87,17 @@ func (r *Reader) readLine() ([]byte, error) {
 	return buf[:len(buf)-2], nil
 }
 
-func parseInt(b []byte) (int64, error) {
-	if len(b) == 0 {
-		return 0, fmt.Errorf("protocol: empty integer")
-	}
-	neg := false
-	if b[0] == '-' {
-		neg = true
-		b = b[1:]
-		if len(b) == 0 {
-			return 0, fmt.Errorf("protocol: lone minus")
-		}
-	}
-	var n int64
-	for _, c := range b {
-		if c < '0' || c > '9' {
-			return 0, fmt.Errorf("protocol: invalid digit %q", c)
-		}
-		// overflow check
-		if n > (math.MaxInt64-int64(c-'0'))/10 {
-			return 0, fmt.Errorf("protocol: integer overflow")
-		}
-		n = n*10 + int64(c-'0')
-	}
-	if neg {
-		n = -n
-	}
-	return n, nil
-}
-
 // readInt reads a line and parses it as int64 (for :<n>\r\n and $<n>\r\n etc).
 func (r *Reader) readInt() (int64, error) {
 	line, err := r.readLine()
 	if err != nil {
 		return 0, wrapErr(err)
 	}
-	return parseInt(line)
+	n, err := intparse.ParseInt64(line)
+	if err != nil {
+		return 0, fmt.Errorf("protocol: %w", err)
+	}
+	return n, nil
 }
 
 // expectCRLF reads exactly 2 bytes and verifies they are \r\n.

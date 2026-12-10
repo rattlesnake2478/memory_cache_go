@@ -19,7 +19,7 @@ func TestConcurrentAccess(t *testing.T) {
 	var wg sync.WaitGroup
 	for g := range goroutines {
 		wg.Go(func() {
-			key := string(rune('a' + g%8))
+			key := []byte(string(rune('a' + g%8)))
 			for i := range opsPerG {
 				e.Set(key, []byte("v"))
 				e.Get(key)
@@ -35,17 +35,18 @@ func TestConcurrentAccess(t *testing.T) {
 
 func TestConcurrentSameKey(t *testing.T) {
 	e := newEngine()
-	e.Set("k", []byte("v"))
+	key := []byte("k")
+	e.Set(key, []byte("v"))
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 1000 {
-			e.Get("k")
+			e.Get(key)
 		}
 	})
 	wg.Go(func() {
 		for range 1000 {
-			e.Set("k", []byte("v"))
+			e.Set(key, []byte("v"))
 		}
 	})
 	wg.Wait()

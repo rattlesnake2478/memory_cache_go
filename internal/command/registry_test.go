@@ -116,6 +116,50 @@ func TestExpireInvalidInteger(t *testing.T) {
 	assert.Equal(t, resp2.BulkString([]byte("v")), r.Dispatch("GET", [][]byte{[]byte("k")}))
 }
 
+func TestExpireIntegerSyntaxAndRange(t *testing.T) {
+	r := newRegistry()
+
+	tests := []struct {
+		name    string
+		seconds []byte
+		want    resp2.Value
+	}{
+		{
+			name:    "plus sign",
+			seconds: []byte("+10"),
+			want:    resp2.Integer(1),
+		},
+		{
+			name:    "max int32",
+			seconds: []byte("2147483647"),
+			want:    resp2.Integer(1),
+		},
+		{
+			name:    "min int32",
+			seconds: []byte("-2147483648"),
+			want:    resp2.Integer(1),
+		},
+		{
+			name:    "above max int32",
+			seconds: []byte("2147483648"),
+			want:    resp2.Error("ERR value is not an integer or out of range"),
+		},
+		{
+			name:    "below min int32",
+			seconds: []byte("-2147483649"),
+			want:    resp2.Error("ERR value is not an integer or out of range"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+			got := r.Dispatch("EXPIRE", [][]byte{[]byte("k"), tt.seconds})
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	r := newRegistry()
 

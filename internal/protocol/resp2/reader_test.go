@@ -38,6 +38,13 @@ func TestReadNegativeInteger(t *testing.T) {
 	assert.Equal(t, Integer(-7), v)
 }
 
+func TestReadIntegerWithPlusSign(t *testing.T) {
+	r := NewReader(strings.NewReader(":+7\r\n"))
+	v, err := r.ReadValue()
+	require.NoError(t, err)
+	assert.Equal(t, Integer(7), v)
+}
+
 func TestReadBulkString(t *testing.T) {
 	r := NewReader(strings.NewReader("$5\r\nhello\r\n"))
 	v, err := r.ReadValue()
