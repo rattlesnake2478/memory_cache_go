@@ -42,14 +42,14 @@ func handleSet(e storage.Engine) Handler {
 // → integer 1 if deleted, 0 otherwise
 func handleDel(e storage.Engine) Handler {
 	return func(args [][]byte) resp2.Value {
-		if len(args) != 1 {
+		if len(args) < 1 {
 			return resp2.Error("ERR wrong number of arguments for 'del' command")
 		}
-		key := string(args[0])
-		if deleted := e.Del(key); deleted {
-			return resp2.Integer(1)
+		keys := make([]string, len(args))
+		for idx, key := range args {
+			keys[idx] = string(key)
 		}
-		return resp2.Integer(0)
+		return resp2.Integer(int64(e.Del(keys...)))
 	}
 }
 

@@ -121,6 +121,26 @@ func TestDel(t *testing.T) {
 	assert.Equal(t, resp2.Integer(0), recv(t, r))
 }
 
+func TestDelMultipleOverWire(t *testing.T) {
+	addr := startServer(t)
+	_, r, w := dial(t, addr)
+
+	for _, key := range []string{"a", "b", "keep"} {
+		send(t, w, "SET", key, "v")
+		assert.Equal(t, resp2.SimpleString("OK"), recv(t, r))
+	}
+
+	send(t, w, "DEL", "a", "b", "missing")
+	assert.Equal(t, resp2.Integer(2), recv(t, r))
+
+	send(t, w, "GET", "a")
+	assert.Equal(t, resp2.BulkString(nil), recv(t, r))
+	send(t, w, "GET", "b")
+	assert.Equal(t, resp2.BulkString(nil), recv(t, r))
+	send(t, w, "GET", "keep")
+	assert.Equal(t, resp2.BulkString([]byte("v")), recv(t, r))
+}
+
 func TestPipelinedCommands(t *testing.T) {
 	addr := startServer(t)
 	conn, r, _ := dial(t, addr)

@@ -36,6 +36,15 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("DelMissing", func(t *testing.T) {
 		testDelMissing(t, newEngine())
 	})
+	t.Run("DelMultiple", func(t *testing.T) {
+		testDelMultiple(t, newEngine())
+	})
+	t.Run("DelDuplicateKeys", func(t *testing.T) {
+		testDelDuplicateKeys(t, newEngine())
+	})
+	t.Run("DelNoKeys", func(t *testing.T) {
+		testDelNoKeys(t, newEngine())
+	})
 	t.Run("ExpireThenGetAfterDeadline", func(t *testing.T) {
 		testExpireThenGetAfterDeadline(t, newEngine())
 	})
@@ -101,8 +110,8 @@ func testDel(t *testing.T, e storage.Engine) {
 	t.Helper()
 
 	e.Set("k", []byte("v"))
-	assert.True(t, e.Del("k"), "Del on existing key must return true")
-	assert.False(t, e.Del("k"), "Del on already-deleted key must return false")
+	assert.Equal(t, 1, e.Del("k"), "Del on existing key must return 1")
+	assert.Zero(t, e.Del("k"), "Del on already-deleted key must return 0")
 
 	_, ok := e.Get("k")
 	assert.False(t, ok, "Get after Del must return ok=false")
@@ -111,7 +120,44 @@ func testDel(t *testing.T, e storage.Engine) {
 func testDelMissing(t *testing.T, e storage.Engine) {
 	t.Helper()
 
-	assert.False(t, e.Del("nope"), "Del on missing key must return false")
+	assert.Zero(t, e.Del("nope"), "Del on missing key must return 0")
+}
+
+func testDelMultiple(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("a", []byte("1"))
+	e.Set("b", []byte("2"))
+	e.Set("keep", []byte("3"))
+
+	deleted := e.Del("a", "b", "missing")
+	assert.Equal(t, 2, deleted, "Del must count only existing keys")
+
+	_, ok := e.Get("a")
+	assert.False(t, ok, "first requested key must be deleted")
+	_, ok = e.Get("b")
+	assert.False(t, ok, "second requested key must be deleted")
+	_, ok = e.Get("keep")
+	assert.True(t, ok, "keys not passed to Del must remain")
+}
+
+func testDelDuplicateKeys(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	e.Set("k", []byte("v"))
+
+	deleted := e.Del("k", "k")
+	assert.Equal(t, 1, deleted, "a duplicate key must be counted only once")
+
+	_, ok := e.Get("k")
+	assert.False(t, ok, "duplicate-key Del must remove the key")
+}
+
+func testDelNoKeys(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	deleted := e.Del()
+	assert.Zero(t, deleted, "Del without keys must delete and count nothing")
 }
 
 func testExpireThenGetAfterDeadline(t *testing.T, e storage.Engine) {

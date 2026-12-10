@@ -64,14 +64,15 @@ func (e *MapEngine) Set(key string, value []byte) {
 	e.data[key] = entry{value: cValue}
 }
 
-func (e *MapEngine) Del(key string) (deleted bool) {
+func (e *MapEngine) Del(keys ...string) (deleted int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_, ok := e.data[key]
-	if ok {
+	before := len(e.data)
+	for _, key := range keys {
 		delete(e.data, key)
 	}
-	return ok
+
+	return before - len(e.data)
 }
 
 func (e *MapEngine) Expire(key string, ttl time.Duration) (ok bool) {

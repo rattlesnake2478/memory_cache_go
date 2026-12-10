@@ -61,6 +61,34 @@ func TestDel(t *testing.T) {
 	assert.Equal(t, resp2.Integer(0), r.Dispatch("DEL", [][]byte{[]byte("k")}))
 }
 
+func TestDelMultipleKeys(t *testing.T) {
+	r := newRegistry()
+	for _, key := range []string{"a", "b", "keep"} {
+		r.Dispatch("SET", [][]byte{[]byte(key), []byte("v")})
+	}
+
+	resp := r.Dispatch("DEL", [][]byte{
+		[]byte("a"),
+		[]byte("b"),
+		[]byte("missing"),
+	})
+
+	assert.Equal(t, resp2.Integer(2), resp)
+	assert.Equal(t, resp2.BulkString(nil), r.Dispatch("GET", [][]byte{[]byte("a")}))
+	assert.Equal(t, resp2.BulkString(nil), r.Dispatch("GET", [][]byte{[]byte("b")}))
+	assert.Equal(t, resp2.BulkString([]byte("v")), r.Dispatch("GET", [][]byte{[]byte("keep")}))
+}
+
+func TestDelDuplicateKeysCountedOnce(t *testing.T) {
+	r := newRegistry()
+	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})
+
+	resp := r.Dispatch("DEL", [][]byte{[]byte("k"), []byte("k")})
+
+	assert.Equal(t, resp2.Integer(1), resp)
+	assert.Equal(t, resp2.BulkString(nil), r.Dispatch("GET", [][]byte{[]byte("k")}))
+}
+
 func TestExpire(t *testing.T) {
 	r := newRegistry()
 	r.Dispatch("SET", [][]byte{[]byte("k"), []byte("v")})

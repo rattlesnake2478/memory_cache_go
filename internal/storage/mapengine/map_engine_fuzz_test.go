@@ -91,8 +91,8 @@ func FuzzOperationsSequence(f *testing.F) {
 			}
 		case 1:
 			e.Set(k1, val)
-			if !e.Del(k1) {
-				t.Fatalf("Del existing key %q returned false", k1)
+			if deleted := e.Del(k1); deleted != 1 {
+				t.Fatalf("Del existing key %q returned %d, want 1", k1, deleted)
 			}
 			if _, ok := e.Get(k1); ok {
 				t.Fatalf("Get after Del still returns key %q", k1)
