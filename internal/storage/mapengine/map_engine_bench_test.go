@@ -1,6 +1,8 @@
 package mapengine
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -71,6 +73,153 @@ func BenchmarkExpire(b *testing.B) {
 
 	for b.Loop() {
 		e.Expire(key, time.Hour)
+	}
+}
+
+func BenchmarkExists(b *testing.B) {
+	e := New()
+	single := []byte("key")
+	e.Set(single, []byte("v"))
+
+	multiple := benchmarkMapKeys(64, 8)
+	for _, key := range multiple {
+		e.Set(key, []byte("v"))
+	}
+
+	tests := []struct {
+		name string
+		keys [][]byte
+	}{
+		{name: "missing", keys: [][]byte{[]byte("missing")}},
+		{name: "single", keys: [][]byte{single}},
+		{name: "multiple", keys: multiple},
+	}
+
+	for _, tt := range tests {
+		b.Run(tt.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				e.Exists(tt.keys...)
+			}
+		})
+	}
+}
+
+func BenchmarkPersist(b *testing.B) {
+	key := []byte("key")
+	value := []byte("v")
+	e := New()
+	e.Set(key, value)
+
+	b.Run("persistent", func(b *testing.B) {
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Persist(key)
+		}
+	})
+
+	b.Run("missing", func(b *testing.B) {
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Persist([]byte("missing"))
+		}
+	})
+
+	b.Run("expiring_with_setup", func(b *testing.B) {
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Set(key, value)
+			e.Expire(key, time.Hour)
+			e.Persist(key)
+		}
+	})
+}
+
+func BenchmarkTTL(b *testing.B) {
+	key := []byte("key")
+	value := []byte("v")
+
+	b.Run("missing", func(b *testing.B) {
+		e := New()
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Ttl([]byte("missing"))
+		}
+	})
+
+	b.Run("persistent", func(b *testing.B) {
+		e := New()
+		e.Set(key, value)
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Ttl(key)
+		}
+	})
+
+	b.Run("expiring", func(b *testing.B) {
+		e := New()
+		e.Set(key, value)
+		e.Expire(key, time.Hour)
+		b.ReportAllocs()
+
+		for b.Loop() {
+			e.Ttl(key)
+		}
+	})
+}
+
+func BenchmarkKeys(b *testing.B) {
+	patterns := []struct {
+		name    string
+		pattern []byte
+	}{
+		{name: "all", pattern: []byte("*")},
+		{name: "none", pattern: []byte("missing:*")},
+	}
+
+	for _, keyCount := range []int{100, 1000, 10000} {
+		for _, keySize := range []int{8, 64} {
+			for _, test := range patterns {
+				name := fmt.Sprintf("keys=%d/key=%dB/match=%s", keyCount, keySize, test.name)
+				b.Run(name, func(b *testing.B) {
+					e := New()
+					for _, key := range benchmarkMapKeys(keySize, keyCount) {
+						e.Set(key, []byte("v"))
+					}
+
+					b.ReportAllocs()
+					b.ReportMetric(float64(keyCount), "keys/op")
+					b.ResetTimer()
+
+					for b.Loop() {
+						e.Keys(test.pattern)
+					}
+				})
+			}
+		}
+	}
+}
+
+func BenchmarkLen(b *testing.B) {
+	for _, keyCount := range []int{0, 100, 1000} {
+		b.Run(fmt.Sprintf("keys=%d", keyCount), func(b *testing.B) {
+			e := New()
+			for _, key := range benchmarkMapKeys(8, keyCount) {
+				e.Set(key, []byte("v"))
+			}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				e.Len()
+			}
+		})
 	}
 }
 
@@ -147,4 +296,14 @@ func BenchmarkMixedParallel(b *testing.B) {
 			}
 		}
 	})
+}
+
+func benchmarkMapKeys(size, count int) [][]byte {
+	keys := make([][]byte, count)
+	for i := range keys {
+		key := bytes.Repeat([]byte{'k'}, size)
+		binary.LittleEndian.PutUint64(key[size-8:], uint64(i+1))
+		keys[i] = key
+	}
+	return keys
 }

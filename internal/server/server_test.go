@@ -195,6 +195,31 @@ func TestKeysOverWire(t *testing.T) {
 	assert.Empty(t, items.Items())
 }
 
+func TestExistsAndPersistOverWire(t *testing.T) {
+	addr := startServer(t)
+	_, r, w := dial(t, addr)
+
+	for _, key := range []string{"a", "b"} {
+		send(t, w, "SET", key, "v")
+		assert.Equal(t, resp2.SimpleString("OK"), recv(t, r))
+	}
+
+	send(t, w, "EXISTS", "a", "missing", "a", "b")
+	assert.Equal(t, resp2.Integer(3), recv(t, r))
+
+	send(t, w, "PERSIST", "a")
+	assert.Equal(t, resp2.Integer(0), recv(t, r))
+
+	send(t, w, "EXPIRE", "a", "10")
+	assert.Equal(t, resp2.Integer(1), recv(t, r))
+	send(t, w, "PERSIST", "a")
+	assert.Equal(t, resp2.Integer(1), recv(t, r))
+	send(t, w, "TTL", "a")
+	assert.Equal(t, resp2.Integer(-1), recv(t, r))
+	send(t, w, "PERSIST", "a")
+	assert.Equal(t, resp2.Integer(0), recv(t, r))
+}
+
 func TestPipelinedCommands(t *testing.T) {
 	addr := startServer(t)
 	conn, r, _ := dial(t, addr)

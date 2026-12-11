@@ -72,6 +72,27 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("ExpireResetsTTL", func(t *testing.T) {
 		testExpireResetsTTL(t, newEngine())
 	})
+	t.Run("ExistsMissing", func(t *testing.T) {
+		testExistsMissing(t, newEngine())
+	})
+	t.Run("ExistsCountsLiveKeys", func(t *testing.T) {
+		testExistsCountsLiveKeys(t, newEngine())
+	})
+	t.Run("ExistsExcludesExpired", func(t *testing.T) {
+		testExistsExcludesExpired(t, newEngine())
+	})
+	t.Run("PersistMissing", func(t *testing.T) {
+		testPersistMissing(t, newEngine())
+	})
+	t.Run("PersistPersistent", func(t *testing.T) {
+		testPersistPersistent(t, newEngine())
+	})
+	t.Run("PersistRemovesTTL", func(t *testing.T) {
+		testPersistRemovesTTL(t, newEngine())
+	})
+	t.Run("PersistExpired", func(t *testing.T) {
+		testPersistExpired(t, newEngine())
+	})
 	t.Run("TTLMissing", func(t *testing.T) {
 		testTTLMissing(t, newEngine())
 	})
@@ -379,6 +400,76 @@ func testExpireResetsTTL(t *testing.T, e storage.Engine) {
 	time.Sleep(30 * time.Millisecond)
 	_, ok := e.Get(key)
 	assert.True(t, ok, "key must survive after TTL extension")
+}
+
+func testExistsMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	assert.Zero(t, e.Exists([]byte("nope")))
+}
+
+func testExistsCountsLiveKeys(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	a := []byte("a")
+	b := []byte{0x00, 0xFF}
+	e.Set(a, []byte("1"))
+	e.Set(b, []byte("2"))
+
+	count := e.Exists(a, []byte("missing"), b, a)
+	assert.Equal(t, 3, count, "live duplicate keys must each be counted")
+}
+
+func testExistsExcludesExpired(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	live := []byte("live")
+	expired := []byte("expired")
+	e.Set(live, []byte("v"))
+	e.Set(expired, []byte("v"))
+	require.True(t, e.Expire(expired, 10*time.Millisecond))
+	time.Sleep(20 * time.Millisecond)
+
+	assert.Equal(t, 1, e.Exists(live, expired))
+}
+
+func testPersistMissing(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	assert.False(t, e.Persist([]byte("nope")))
+}
+
+func testPersistPersistent(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+
+	assert.False(t, e.Persist(key), "a key without TTL must return false")
+}
+
+func testPersistRemovesTTL(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, time.Hour))
+
+	assert.True(t, e.Persist(key))
+	_, state := e.Ttl(key)
+	assert.Equal(t, storage.ExpiryPersistent, state)
+	assert.False(t, e.Persist(key), "a second PERSIST must return false")
+}
+
+func testPersistExpired(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("k")
+	e.Set(key, []byte("v"))
+	require.True(t, e.Expire(key, 10*time.Millisecond))
+	time.Sleep(20 * time.Millisecond)
+
+	assert.False(t, e.Persist(key))
 }
 
 func testTTLMissing(t *testing.T, e storage.Engine) {

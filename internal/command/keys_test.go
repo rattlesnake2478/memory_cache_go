@@ -32,6 +32,14 @@ func (e *keysEngineStub) Expire([]byte, time.Duration) bool {
 	return false
 }
 
+func (e *keysEngineStub) Exists(...[]byte) int {
+	return 0
+}
+
+func (e *keysEngineStub) Persist([]byte) bool {
+	return false
+}
+
 func (e *keysEngineStub) Ttl([]byte) (time.Duration, storage.ExpiryState) {
 	return 0, storage.ExpiryMissing
 }

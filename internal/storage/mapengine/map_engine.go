@@ -100,6 +100,47 @@ func (e *MapEngine) Expire(key []byte, ttl time.Duration) (ok bool) {
 	return true
 }
 
+func (e *MapEngine) Exists(keys ...[]byte) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	count := 0
+	now := time.Now()
+	for _, key := range keys {
+		value, ok := e.data[string(key)]
+		if !ok {
+			continue
+		}
+		if expired(value, now) {
+			delete(e.data, string(key))
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func (e *MapEngine) Persist(key []byte) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	value, ok := e.data[string(key)]
+	if !ok {
+		return false
+	}
+	if expired(value, time.Now()) {
+		delete(e.data, string(key))
+		return false
+	}
+	if value.expiresAt.IsZero() {
+		return false
+	}
+
+	value.expiresAt = time.Time{}
+	e.data[string(key)] = value
+
+	return true
+}
+
 func (e *MapEngine) Ttl(key []byte) (remaining time.Duration, state storage.ExpiryState) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

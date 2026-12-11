@@ -66,6 +66,31 @@ func handleExpire(e storage.Engine) Handler {
 	}
 }
 
+// EXISTS key [key ...]
+// → integer count of existing keys
+func handleExists(e storage.Engine) Handler {
+	return func(args [][]byte) resp2.Value {
+		if len(args) < 1 {
+			return resp2.Error("ERR wrong number of arguments for 'exists' command")
+		}
+		return resp2.Integer(int64(e.Exists(args...)))
+	}
+}
+
+// PERSIST key
+// → integer 1 if TTL was removed, 0 otherwise
+func handlePersist(e storage.Engine) Handler {
+	return func(args [][]byte) resp2.Value {
+		if len(args) != 1 {
+			return resp2.Error("ERR wrong number of arguments for 'persist' command")
+		}
+		if ok := e.Persist(args[0]); ok {
+			return resp2.Integer(1)
+		}
+		return resp2.Integer(0)
+	}
+}
+
 // TTL key seconds
 // → integer -2 if key is expired or not exists
 // → integer -1 if key is persistent

@@ -15,6 +15,8 @@ type Engine interface {
 	Set(key, value []byte)
 	Del(keys ...[]byte) (deleted int)
 	Expire(key []byte, ttl time.Duration) (ok bool)
+	Exists(keys ...[]byte) (count int)
+	Persist(key []byte) (removed bool)
 	Ttl(key []byte) (remaining time.Duration, state ExpiryState)
 	Keys(pattern []byte) [][]byte
 	Len() int

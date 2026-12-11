@@ -30,6 +30,14 @@ func (e *ttlEngineStub) Expire([]byte, time.Duration) bool {
 	return false
 }
 
+func (e *ttlEngineStub) Exists(...[]byte) int {
+	return 0
+}
+
+func (e *ttlEngineStub) Persist([]byte) bool {
+	return false
+}
+
 func (e *ttlEngineStub) Ttl([]byte) (time.Duration, storage.ExpiryState) {
 	return e.remaining, e.state
 }
