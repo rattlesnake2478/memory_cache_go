@@ -9,17 +9,23 @@ It is not production-ready and does not aim to be.
 ## Features
 
 Currently implemented:
-- **Commands:** `GET`, `SET`, `DEL`, `EXPIRE` (RESP2 protocol)
+- **Commands:** `GET`, `SET`, `DEL`, `EXISTS`, `EXPIRE`, `PERSIST`, `TTL`,
+  `KEYS` (RESP2 protocol)
 - **Storage:** thread-safe map with `sync.RWMutex`
-- **TTL:** lazy expiration on read
-- **Protocol:** hand-written RESP2 parser and serializer (zero allocations on hot path)
+- **Keys and values:** binary-safe `[]byte` data
+- **TTL:** explicit expiration, lazy cleanup, `TTL` and `PERSIST`
+- **Patterns:** Redis-style `KEYS` matching with `*`, `?`, character classes,
+  ranges, negation, and escaping
+- **Protocol:** hand-written RESP2 parser and serializer
 - **Compatibility:** works with standard `redis-cli`
 
 Not implemented (yet):
 - Active TTL reaper (expired keys are cleaned lazily)
-- `TTL`, `PERSIST`, `PING`, `EXISTS`, `KEYS` commands
+- `PING`, `TYPE`, and `SCAN` commands
+- `SET` modifiers such as `EX`, `NX`, and `XX`
 - Sharding (single map for now)
-- RESP3, transactions, pub/sub
+- Persistence, eviction, and memory limits
+- RESP3, transactions, pub/sub, and authentication
 
 ## Quick Start
 
@@ -37,25 +43,54 @@ $ redis-cli -p 6379
 OK
 127.0.0.1:6379> GET foo
 "bar"
+127.0.0.1:6379> EXISTS foo missing
+(integer) 1
 127.0.0.1:6379> EXPIRE foo 10
 (integer) 1
+127.0.0.1:6379> TTL foo
+(integer) 10
+127.0.0.1:6379> PERSIST foo
+(integer) 1
+127.0.0.1:6379> TTL foo
+(integer) -1
+127.0.0.1:6379> KEYS foo*
+1) "foo"
 127.0.0.1:6379> DEL foo
 (integer) 1
 ```
 
+## Commands
+
+| Command | Response |
+| --- | --- |
+| `GET key` | Bulk string value or nil |
+| `SET key value` | `OK`; clears any existing TTL |
+| `DEL key [key ...]` | Number of removed keys |
+| `EXISTS key [key ...]` | Number of live keys, counting repeated arguments |
+| `EXPIRE key seconds` | `1` if TTL was set, `0` if the key is missing |
+| `PERSIST key` | `1` if TTL was removed, otherwise `0` |
+| `TTL key` | Remaining seconds, `-1` without TTL, `-2` if missing/expired |
+| `KEYS pattern` | Array of matching live keys |
+
+`KEYS` scans the entire map in O(N) time. It is useful for local development and
+small datasets, but not suitable as a production key-discovery mechanism.
+
 ## Flags
 
-- addr — TCP address to listen on (default 127.0.0.1:6379)
+- `addr` — TCP address to listen on (default `127.0.0.1:6379`)
 
-- log-level — debug, info, warn, error (default info)
+- `log-level` — `debug`, `info`, `warn`, `error` (default `info`)
 
 ## Architecture
+
 The project is split into layers. Each layer knows only about the one below it:
 
 ```
 cmd/memory-cache/          — binary: flags, wiring, graceful shutdown
 internal/server/           — TCP listener, connection lifecycle, dispatch
 internal/command/          — command registry and handlers
+internal/intparse          — allocation-free integer parsing from bytes
+internal/glob              — Redis-compatible key pattern matching
 internal/protocol/resp2    — RESP2 reader/writer (no knowledge of commands)
 internal/storage/          — Engine interface and contract tests
 internal/storage/mapengine — mapengine implementation (map + sync.RWMutex)
@@ -63,13 +98,10 @@ internal/storage/mapengine — mapengine implementation (map + sync.RWMutex)
 
 Why this split:
 
- - protocol doesn't know what a "command" is — it just parses bytes into values.
-
- - command doesn't know about TCP — it takes parsed arguments and returns a value.
-
- - storage doesn't know about RESP — it stores []byte values.
-
- - server is the only place where these worlds meet.
+- protocol doesn't know what a "command" is — it just parses bytes into values.
+- command doesn't know about TCP — it takes parsed arguments and returns a value.
+- storage doesn't know about RESP — it stores binary keys and values.
+- server is the only place where these worlds meet.
 
 This makes every layer testable in isolation. The server is tested over real TCP; the protocol is tested with fuzzing; the storage is tested against a shared contract suite.
 
@@ -117,14 +149,25 @@ could remove the copy but is not implemented.
 # All tests, with race detector
 go test -race ./...
 
+# Command-level benchmarks
+go test -run '^$' -bench='BenchmarkDispatch' -benchmem ./internal/command
+
+# Storage benchmarks
+go test -run '^$' -bench=. -benchmem ./internal/storage/mapengine
+
 # Benchmarks (protocol parsing)
 go test -bench=. -benchmem -run=^$ ./internal/protocol/resp2
 
 # Fuzz the RESP parser
 go test -fuzz=FuzzReadValue -fuzztime=30s ./internal/protocol/resp2
+
+# Fuzz the Redis-style key matcher
+go test -fuzz=FuzzMatch -fuzztime=30s ./internal/glob
 ```
 
-The RESP2 parser is allocation-free on the hot path (ReadSimpleString, ReadInteger, ReadBulkString), verified by benchmarks. The storage engine is verified against a common contract (storagetest.RunContractTests) so any future implementation can be checked for compatibility.
+The RESP parser and key matcher are fuzzed for malformed input. The storage
+engine is verified against a common contract (`storagetest.RunContractTests`),
+so future implementations can be checked for compatibility.
 
 ## License
 BSD 3-Clause. See [LICENSE](LICENSE).
