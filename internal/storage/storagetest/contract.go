@@ -30,6 +30,18 @@ func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Run("SetEmptyValue", func(t *testing.T) {
 		testSetEmptyValue(t, newEngine())
 	})
+	t.Run("KeysEmpty", func(t *testing.T) {
+		testKeysEmpty(t, newEngine())
+	})
+	t.Run("KeysPatterns", func(t *testing.T) {
+		testKeysPatterns(t, newEngine())
+	})
+	t.Run("KeysExcludeExpired", func(t *testing.T) {
+		testKeysExcludeExpired(t, newEngine())
+	})
+	t.Run("KeysCopyOutput", func(t *testing.T) {
+		testKeysCopyOutput(t, newEngine())
+	})
 	t.Run("BinaryKey", func(t *testing.T) {
 		testBinaryKey(t, newEngine())
 	})
@@ -128,6 +140,124 @@ func testSetEmptyValue(t *testing.T, e storage.Engine) {
 	got, ok := e.Get(key)
 	require.True(t, ok, "empty value must still count as present")
 	assert.Empty(t, got, "empty value must round-trip as empty")
+}
+
+func testKeysEmpty(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	keys := e.Keys([]byte("*"))
+	assert.Empty(t, keys)
+}
+
+func testKeysPatterns(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	allKeys := [][]byte{
+		[]byte("alpha"),
+		[]byte("beta"),
+		[]byte("a1"),
+		[]byte("x"),
+		[]byte("slash/child"),
+		[]byte("literal*"),
+		[]byte("namespace:key"),
+		{0x00, 0xFF, 'k'},
+	}
+	for _, key := range allKeys {
+		e.Set(key, []byte("v"))
+	}
+
+	tests := []struct {
+		name    string
+		pattern []byte
+		want    [][]byte
+	}{
+		{
+			name:    "all keys",
+			pattern: []byte("*"),
+			want:    allKeys,
+		},
+		{
+			name:    "prefix",
+			pattern: []byte("a*"),
+			want: [][]byte{
+				[]byte("alpha"),
+				[]byte("a1"),
+			},
+		},
+		{
+			name:    "single byte",
+			pattern: []byte("?"),
+			want:    [][]byte{[]byte("x")},
+		},
+		{
+			name:    "character class",
+			pattern: []byte("[ab]*"),
+			want: [][]byte{
+				[]byte("alpha"),
+				[]byte("beta"),
+				[]byte("a1"),
+			},
+		},
+		{
+			name:    "negated character class",
+			pattern: []byte("[^a]*"),
+			want: [][]byte{
+				[]byte("beta"),
+				[]byte("x"),
+				[]byte("slash/child"),
+				[]byte("literal*"),
+				[]byte("namespace:key"),
+				{0x00, 0xFF, 'k'},
+			},
+		},
+		{
+			name:    "literal wildcard",
+			pattern: []byte(`literal\*`),
+			want:    [][]byte{[]byte("literal*")},
+		},
+		{
+			name:    "namespace delimiter",
+			pattern: []byte("namespace:*"),
+			want:    [][]byte{[]byte("namespace:key")},
+		},
+		{
+			name:    "binary pattern",
+			pattern: []byte{0x00, 0xFF, '?'},
+			want:    [][]byte{{0x00, 0xFF, 'k'}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.ElementsMatch(t, tt.want, e.Keys(tt.pattern))
+		})
+	}
+}
+
+func testKeysExcludeExpired(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	live := []byte("live")
+	expired := []byte("expired")
+	e.Set(live, []byte("v"))
+	e.Set(expired, []byte("v"))
+	require.True(t, e.Expire(expired, 10*time.Millisecond))
+	time.Sleep(20 * time.Millisecond)
+
+	assert.ElementsMatch(t, [][]byte{live}, e.Keys([]byte("*")))
+}
+
+func testKeysCopyOutput(t *testing.T, e storage.Engine) {
+	t.Helper()
+
+	key := []byte("alpha")
+	e.Set(key, []byte("v"))
+
+	first := e.Keys([]byte("*"))
+	require.Len(t, first, 1)
+	first[0][0] = 'X'
+
+	assert.ElementsMatch(t, [][]byte{key}, e.Keys([]byte("*")))
 }
 
 func testBinaryKey(t *testing.T, e storage.Engine) {

@@ -1,9 +1,11 @@
 package mapengine
 
 import (
+	"maps"
 	"sync"
 	"time"
 
+	"github.com/rattlesnake2478/memory_cache_go/internal/glob"
 	"github.com/rattlesnake2478/memory_cache_go/internal/storage"
 )
 
@@ -118,6 +120,26 @@ func (e *MapEngine) Ttl(key []byte) (remaining time.Duration, state storage.Expi
 	}
 	duration := value.expiresAt.Sub(now)
 	return duration, storage.ExpiryExpiring
+}
+
+func (e *MapEngine) Keys(pattern []byte) [][]byte {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	result := make([][]byte, 0)
+	now := time.Now()
+	patternS := string(pattern)
+	for key, value := range maps.All(e.data) {
+		if expired(value, now) {
+			delete(e.data, key)
+			continue
+		}
+		if !glob.Match(patternS, key) {
+			continue
+		}
+		result = append(result, []byte(key))
+	}
+	return result
 }
 
 func (e *MapEngine) Len() int {

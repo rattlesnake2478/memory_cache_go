@@ -34,6 +34,10 @@ func (e *ttlEngineStub) Ttl([]byte) (time.Duration, storage.ExpiryState) {
 	return e.remaining, e.state
 }
 
+func (e *ttlEngineStub) Keys([]byte) [][]byte {
+	return nil
+}
+
 func (e *ttlEngineStub) Len() int {
 	return 0
 }

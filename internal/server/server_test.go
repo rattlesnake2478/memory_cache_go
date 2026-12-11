@@ -170,6 +170,31 @@ func TestTTLOverWire(t *testing.T) {
 	assert.Equal(t, resp2.Integer(-2), recv(t, r))
 }
 
+func TestKeysOverWire(t *testing.T) {
+	addr := startServer(t)
+	_, r, w := dial(t, addr)
+
+	for _, key := range []string{"prefix:a", "prefix:b", "other"} {
+		send(t, w, "SET", key, "v")
+		assert.Equal(t, resp2.SimpleString("OK"), recv(t, r))
+	}
+
+	send(t, w, "KEYS", "prefix:*")
+	got := recv(t, r)
+	items, ok := got.(resp2.ArrayValue)
+	require.True(t, ok, "KEYS must return a RESP array")
+	assert.ElementsMatch(t, []resp2.Value{
+		resp2.BulkString([]byte("prefix:a")),
+		resp2.BulkString([]byte("prefix:b")),
+	}, items.Items())
+
+	send(t, w, "KEYS", "missing:*")
+	got = recv(t, r)
+	items, ok = got.(resp2.ArrayValue)
+	require.True(t, ok, "KEYS must return an empty RESP array")
+	assert.Empty(t, items.Items())
+}
+
 func TestPipelinedCommands(t *testing.T) {
 	addr := startServer(t)
 	conn, r, _ := dial(t, addr)

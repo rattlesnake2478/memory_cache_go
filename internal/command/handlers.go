@@ -88,3 +88,21 @@ func handleTTL(e storage.Engine) Handler {
 		}
 	}
 }
+
+// KEYS pattern
+// → array of keys matching the pattern
+func handleKeys(e storage.Engine) Handler {
+	return func(args [][]byte) resp2.Value {
+		if len(args) != 1 {
+			return resp2.Error("ERR wrong number of arguments for 'keys' command")
+		}
+		result := e.Keys(args[0])
+		vals := make([]resp2.Value, len(result))
+		for idx, val := range result {
+			vals[idx] = resp2.BulkString(val)
+		}
+
+		return resp2.Array(vals)
+
+	}
+}

@@ -115,3 +115,37 @@ func BenchmarkDispatchDelMissing(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkDispatchKeys(b *testing.B) {
+	patterns := []struct {
+		name    string
+		pattern []byte
+	}{
+		{name: "all", pattern: []byte("*")},
+		{name: "none", pattern: []byte("missing:*")},
+	}
+
+	for _, keyCount := range []int{100, 1000, 10000} {
+		for _, keySize := range []int{8, 64} {
+			for _, test := range patterns {
+				name := fmt.Sprintf("keys=%d/key=%dB/match=%s", keyCount, keySize, test.name)
+				b.Run(name, func(b *testing.B) {
+					r := newRegistry()
+					for i := range keyCount {
+						key := benchmarkKey(keySize, i+1)
+						r.Dispatch("SET", [][]byte{key, []byte("v")})
+					}
+					args := [][]byte{test.pattern}
+
+					b.ReportAllocs()
+					b.ReportMetric(float64(keyCount), "keys/op")
+					b.ResetTimer()
+
+					for b.Loop() {
+						_ = r.Dispatch("KEYS", args)
+					}
+				})
+			}
+		}
+	}
+}
