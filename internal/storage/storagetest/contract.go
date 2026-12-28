@@ -13,113 +13,99 @@ import (
 	"github.com/rattlesnake2478/memory_cache_go/internal/storage"
 )
 
+// ContractClock is a controllable clock used for deterministic TTL contract
+// tests. storage.FakeClock satisfies it.
+type ContractClock interface {
+	storage.Clock
+	Advance(d time.Duration)
+}
+
+var _ ContractClock = (*storage.FakeClock)(nil)
+
+type contractEnv struct {
+	engine storage.Engine
+	clock  ContractClock
+}
+
+// advance moves time forward by d using the injected clock, or falls back to a
+// real sleep for implementations constructed without a controllable clock.
+func (env contractEnv) advance(d time.Duration) {
+	if env.clock != nil {
+		env.clock.Advance(d)
+		return
+	}
+	time.Sleep(d)
+}
+
 // RunContractTests runs the full Engine contract against the implementation
-// produced by newEngine. Call it from your implementation's _test.go file.
+// produced by newEngine. TTL cases use short real sleeps; implementations with
+// injectable clocks should use RunContractTestsWithClock instead.
 func RunContractTests(t *testing.T, newEngine func() storage.Engine) {
 	t.Helper()
+	runContractTests(t, func() contractEnv {
+		return contractEnv{engine: newEngine()}
+	})
+}
 
-	t.Run("GetMissing", func(t *testing.T) {
-		testGetMissing(t, newEngine())
+// RunContractTestsWithClock runs the full Engine contract using a fresh fake
+// clock per subtest and explicit time advancement instead of real sleeps.
+func RunContractTestsWithClock(t *testing.T, newEngine func(storage.Clock) storage.Engine) {
+	t.Helper()
+	runContractTests(t, func() contractEnv {
+		clock := storage.NewFakeClock(time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC))
+		return contractEnv{engine: newEngine(clock), clock: clock}
 	})
-	t.Run("SetGet", func(t *testing.T) {
-		testSetGet(t, newEngine())
-	})
-	t.Run("SetOverwrite", func(t *testing.T) {
-		testSetOverwrite(t, newEngine())
-	})
-	t.Run("SetEmptyValue", func(t *testing.T) {
-		testSetEmptyValue(t, newEngine())
-	})
-	t.Run("KeysEmpty", func(t *testing.T) {
-		testKeysEmpty(t, newEngine())
-	})
-	t.Run("KeysPatterns", func(t *testing.T) {
-		testKeysPatterns(t, newEngine())
-	})
-	t.Run("KeysExcludeExpired", func(t *testing.T) {
-		testKeysExcludeExpired(t, newEngine())
-	})
-	t.Run("KeysCopyOutput", func(t *testing.T) {
-		testKeysCopyOutput(t, newEngine())
-	})
-	t.Run("BinaryKey", func(t *testing.T) {
-		testBinaryKey(t, newEngine())
-	})
-	t.Run("Del", func(t *testing.T) {
-		testDel(t, newEngine())
-	})
-	t.Run("DelMissing", func(t *testing.T) {
-		testDelMissing(t, newEngine())
-	})
-	t.Run("DelMultiple", func(t *testing.T) {
-		testDelMultiple(t, newEngine())
-	})
-	t.Run("DelDuplicateKeys", func(t *testing.T) {
-		testDelDuplicateKeys(t, newEngine())
-	})
-	t.Run("DelNoKeys", func(t *testing.T) {
-		testDelNoKeys(t, newEngine())
-	})
-	t.Run("ExpireThenGetAfterDeadline", func(t *testing.T) {
-		testExpireThenGetAfterDeadline(t, newEngine())
-	})
-	t.Run("ExpireMissing", func(t *testing.T) {
-		testExpireMissing(t, newEngine())
-	})
-	t.Run("ExpireNonPositiveDeletes", func(t *testing.T) {
-		testExpireNonPositiveDeletes(t, newEngine())
-	})
-	t.Run("ExpireResetsTTL", func(t *testing.T) {
-		testExpireResetsTTL(t, newEngine())
-	})
-	t.Run("ExistsMissing", func(t *testing.T) {
-		testExistsMissing(t, newEngine())
-	})
-	t.Run("ExistsCountsLiveKeys", func(t *testing.T) {
-		testExistsCountsLiveKeys(t, newEngine())
-	})
-	t.Run("ExistsExcludesExpired", func(t *testing.T) {
-		testExistsExcludesExpired(t, newEngine())
-	})
-	t.Run("PersistMissing", func(t *testing.T) {
-		testPersistMissing(t, newEngine())
-	})
-	t.Run("PersistPersistent", func(t *testing.T) {
-		testPersistPersistent(t, newEngine())
-	})
-	t.Run("PersistRemovesTTL", func(t *testing.T) {
-		testPersistRemovesTTL(t, newEngine())
-	})
-	t.Run("PersistExpired", func(t *testing.T) {
-		testPersistExpired(t, newEngine())
-	})
-	t.Run("TTLMissing", func(t *testing.T) {
-		testTTLMissing(t, newEngine())
-	})
-	t.Run("TTLPersistent", func(t *testing.T) {
-		testTTLPersistent(t, newEngine())
-	})
-	t.Run("TTLExpiring", func(t *testing.T) {
-		testTTLExpiring(t, newEngine())
-	})
-	t.Run("TTLExpiredRemovesKey", func(t *testing.T) {
-		testTTLExpiredRemovesKey(t, newEngine())
-	})
-	t.Run("SetClearsTTL", func(t *testing.T) {
-		testSetClearsTTL(t, newEngine())
-	})
-	t.Run("Len", func(t *testing.T) {
-		testLen(t, newEngine())
-	})
-	t.Run("SetCopiesInput", func(t *testing.T) {
-		testSetCopiesInput(t, newEngine())
-	})
-	t.Run("SetCopiesKey", func(t *testing.T) {
-		testSetCopiesKey(t, newEngine())
-	})
-	t.Run("GetCopiesOutput", func(t *testing.T) {
-		testGetCopiesOutput(t, newEngine())
-	})
+}
+
+func runContractTests(t *testing.T, newEnv func() contractEnv) {
+	t.Helper()
+
+	run := func(name string, fn func(t *testing.T, e storage.Engine)) {
+		t.Run(name, func(t *testing.T) {
+			fn(t, newEnv().engine)
+		})
+	}
+	runWithClock := func(name string, fn func(t *testing.T, env contractEnv)) {
+		t.Run(name, func(t *testing.T) {
+			fn(t, newEnv())
+		})
+	}
+
+	run("GetMissing", testGetMissing)
+	run("SetGet", testSetGet)
+	run("SetOverwrite", testSetOverwrite)
+	run("SetEmptyValue", testSetEmptyValue)
+	run("KeysEmpty", testKeysEmpty)
+	run("KeysPatterns", testKeysPatterns)
+	runWithClock("KeysExcludeExpired", testKeysExcludeExpired)
+	run("KeysCopyOutput", testKeysCopyOutput)
+	run("BinaryKey", testBinaryKey)
+	run("Del", testDel)
+	run("DelMissing", testDelMissing)
+	run("DelMultiple", testDelMultiple)
+	run("DelDuplicateKeys", testDelDuplicateKeys)
+	run("DelNoKeys", testDelNoKeys)
+	runWithClock("ExpireThenGetAfterDeadline", testExpireThenGetAfterDeadline)
+	run("ExpireMissing", testExpireMissing)
+	run("ExpireNonPositiveDeletes", testExpireNonPositiveDeletes)
+	runWithClock("ExpireResetsTTL", testExpireResetsTTL)
+	runWithClock("ExpireBoundary", testExpireBoundary)
+	run("ExistsMissing", testExistsMissing)
+	run("ExistsCountsLiveKeys", testExistsCountsLiveKeys)
+	runWithClock("ExistsExcludesExpired", testExistsExcludesExpired)
+	run("PersistMissing", testPersistMissing)
+	run("PersistPersistent", testPersistPersistent)
+	run("PersistRemovesTTL", testPersistRemovesTTL)
+	runWithClock("PersistExpired", testPersistExpired)
+	run("TTLMissing", testTTLMissing)
+	run("TTLPersistent", testTTLPersistent)
+	run("TTLExpiring", testTTLExpiring)
+	runWithClock("TTLExpiredRemovesKey", testTTLExpiredRemovesKey)
+	run("SetClearsTTL", testSetClearsTTL)
+	run("Len", testLen)
+	run("SetCopiesInput", testSetCopiesInput)
+	run("SetCopiesKey", testSetCopiesKey)
+	run("GetCopiesOutput", testGetCopiesOutput)
 }
 
 // --- individual contract cases ---
@@ -255,15 +241,16 @@ func testKeysPatterns(t *testing.T, e storage.Engine) {
 	}
 }
 
-func testKeysExcludeExpired(t *testing.T, e storage.Engine) {
+func testKeysExcludeExpired(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	live := []byte("live")
 	expired := []byte("expired")
 	e.Set(live, []byte("v"))
 	e.Set(expired, []byte("v"))
 	require.True(t, e.Expire(expired, 10*time.Millisecond))
-	time.Sleep(20 * time.Millisecond)
+	env.advance(20 * time.Millisecond)
 
 	assert.ElementsMatch(t, [][]byte{live}, e.Keys([]byte("*")))
 }
@@ -351,9 +338,10 @@ func testDelNoKeys(t *testing.T, e storage.Engine) {
 	assert.Zero(t, deleted, "Del without keys must delete and count nothing")
 }
 
-func testExpireThenGetAfterDeadline(t *testing.T, e storage.Engine) {
+func testExpireThenGetAfterDeadline(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	key := []byte("k")
 	e.Set(key, []byte("v"))
 	require.True(t, e.Expire(key, 20*time.Millisecond))
@@ -361,7 +349,7 @@ func testExpireThenGetAfterDeadline(t *testing.T, e storage.Engine) {
 	_, ok := e.Get(key)
 	require.True(t, ok, "key must still be present before TTL deadline")
 
-	time.Sleep(40 * time.Millisecond)
+	env.advance(40 * time.Millisecond)
 
 	_, ok = e.Get(key)
 	assert.False(t, ok, "key must be gone after TTL deadline")
@@ -376,30 +364,136 @@ func testExpireMissing(t *testing.T, e storage.Engine) {
 func testExpireNonPositiveDeletes(t *testing.T, e storage.Engine) {
 	t.Helper()
 
+	assert.False(t, e.Expire([]byte("nope"), 0), "Expire(0) on missing key must return false")
+	assert.False(t, e.Expire([]byte("nope"), -time.Second), "Expire(negative) on missing key must return false")
+
 	key := []byte("k")
 	e.Set(key, []byte("v"))
 	require.True(t, e.Expire(key, 0))
 	_, ok := e.Get(key)
 	assert.False(t, ok, "Expire(0) must delete the key")
+	assert.Zero(t, e.Len(), "Expire(0) must eagerly delete the key")
+	assert.Zero(t, e.Del(key), "key removed by Expire(0) must not be countable by Del")
 
 	key2 := []byte("k2")
 	e.Set(key2, []byte("v"))
 	require.True(t, e.Expire(key2, -time.Second))
 	_, ok = e.Get(key2)
 	assert.False(t, ok, "Expire(negative) must delete the key")
+	assert.Zero(t, e.Len(), "Expire(negative) must eagerly delete the key")
+	assert.Zero(t, e.Del(key2), "key removed by Expire(negative) must not be countable by Del")
 }
 
-func testExpireResetsTTL(t *testing.T, e storage.Engine) {
+func testExpireResetsTTL(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	key := []byte("k")
 	e.Set(key, []byte("v"))
 	require.True(t, e.Expire(key, 10*time.Millisecond))
 	require.True(t, e.Expire(key, time.Hour), "Expire must overwrite previous TTL")
 
-	time.Sleep(30 * time.Millisecond)
+	env.advance(30 * time.Millisecond)
 	_, ok := e.Get(key)
 	assert.True(t, ok, "key must survive after TTL extension")
+}
+
+func testExpireBoundary(t *testing.T, env contractEnv) {
+	t.Helper()
+	if env.clock == nil {
+		t.Skip("deterministic boundary checks require an injectable clock")
+	}
+
+	e := env.engine
+	const ttl = 10 * time.Millisecond
+
+	t.Run("Get", func(t *testing.T) {
+		key := []byte("boundary-get")
+		e.Set(key, []byte("v"))
+		require.True(t, e.Expire(key, ttl))
+
+		env.advance(ttl - time.Nanosecond)
+		_, ok := e.Get(key)
+		assert.True(t, ok, "key must be live before the deadline")
+
+		env.advance(time.Nanosecond)
+		_, ok = e.Get(key)
+		assert.True(t, ok, "key must be live at the exact deadline")
+
+		env.advance(time.Nanosecond)
+		_, ok = e.Get(key)
+		assert.False(t, ok, "key must be expired after the deadline")
+	})
+
+	t.Run("Exists", func(t *testing.T) {
+		key := []byte("boundary-exists")
+		e.Set(key, []byte("v"))
+		require.True(t, e.Expire(key, ttl))
+
+		env.advance(ttl - time.Nanosecond)
+		assert.Equal(t, 1, e.Exists(key), "key must be live before the deadline")
+
+		env.advance(time.Nanosecond)
+		assert.Equal(t, 1, e.Exists(key), "key must be live at the exact deadline")
+
+		env.advance(time.Nanosecond)
+		assert.Zero(t, e.Exists(key), "key must be expired after the deadline")
+	})
+
+	t.Run("Ttl", func(t *testing.T) {
+		key := []byte("boundary-ttl")
+		e.Set(key, []byte("v"))
+		require.True(t, e.Expire(key, ttl))
+
+		env.advance(ttl - time.Nanosecond)
+		remaining, state := e.Ttl(key)
+		assert.Equal(t, storage.ExpiryExpiring, state, "key must be live before the deadline")
+		assert.Equal(t, time.Nanosecond, remaining)
+
+		env.advance(time.Nanosecond)
+		remaining, state = e.Ttl(key)
+		assert.Equal(t, storage.ExpiryExpiring, state, "key must be live at the exact deadline")
+		assert.Zero(t, remaining)
+
+		env.advance(time.Nanosecond)
+		_, state = e.Ttl(key)
+		assert.Equal(t, storage.ExpiryMissing, state, "key must be expired after the deadline")
+	})
+
+	t.Run("Keys", func(t *testing.T) {
+		key := []byte("boundary-keys")
+		e.Set(key, []byte("v"))
+		require.True(t, e.Expire(key, ttl))
+
+		env.advance(ttl - time.Nanosecond)
+		assert.ElementsMatch(t, [][]byte{key}, e.Keys([]byte("boundary-keys")),
+			"key must be live before the deadline")
+
+		env.advance(time.Nanosecond)
+		assert.ElementsMatch(t, [][]byte{key}, e.Keys([]byte("boundary-keys")),
+			"key must be live at the exact deadline")
+
+		env.advance(time.Nanosecond)
+		assert.Empty(t, e.Keys([]byte("boundary-keys")), "key must be expired after the deadline")
+	})
+
+	t.Run("Persist", func(t *testing.T) {
+		atDeadline := []byte("boundary-persist-at")
+		afterDeadline := []byte("boundary-persist-after")
+		e.Set(atDeadline, []byte("v"))
+		e.Set(afterDeadline, []byte("v"))
+		require.True(t, e.Expire(atDeadline, ttl))
+		require.True(t, e.Expire(afterDeadline, ttl))
+
+		env.advance(ttl - time.Nanosecond)
+		assert.Equal(t, 1, e.Exists(atDeadline), "key must be live before the deadline")
+
+		env.advance(time.Nanosecond)
+		assert.True(t, e.Persist(atDeadline), "Persist at the exact deadline must succeed")
+
+		env.advance(time.Nanosecond)
+		assert.False(t, e.Persist(afterDeadline), "Persist after the deadline must fail")
+	})
 }
 
 func testExistsMissing(t *testing.T, e storage.Engine) {
@@ -420,15 +514,16 @@ func testExistsCountsLiveKeys(t *testing.T, e storage.Engine) {
 	assert.Equal(t, 3, count, "live duplicate keys must each be counted")
 }
 
-func testExistsExcludesExpired(t *testing.T, e storage.Engine) {
+func testExistsExcludesExpired(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	live := []byte("live")
 	expired := []byte("expired")
 	e.Set(live, []byte("v"))
 	e.Set(expired, []byte("v"))
 	require.True(t, e.Expire(expired, 10*time.Millisecond))
-	time.Sleep(20 * time.Millisecond)
+	env.advance(20 * time.Millisecond)
 
 	assert.Equal(t, 1, e.Exists(live, expired))
 }
@@ -461,13 +556,14 @@ func testPersistRemovesTTL(t *testing.T, e storage.Engine) {
 	assert.False(t, e.Persist(key), "a second PERSIST must return false")
 }
 
-func testPersistExpired(t *testing.T, e storage.Engine) {
+func testPersistExpired(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	key := []byte("k")
 	e.Set(key, []byte("v"))
 	require.True(t, e.Expire(key, 10*time.Millisecond))
-	time.Sleep(20 * time.Millisecond)
+	env.advance(20 * time.Millisecond)
 
 	assert.False(t, e.Persist(key))
 }
@@ -502,13 +598,14 @@ func testTTLExpiring(t *testing.T, e storage.Engine) {
 	assert.LessOrEqual(t, remaining, time.Hour)
 }
 
-func testTTLExpiredRemovesKey(t *testing.T, e storage.Engine) {
+func testTTLExpiredRemovesKey(t *testing.T, env contractEnv) {
 	t.Helper()
 
+	e := env.engine
 	key := []byte("k")
 	e.Set(key, []byte("v"))
 	require.True(t, e.Expire(key, 10*time.Millisecond))
-	time.Sleep(20 * time.Millisecond)
+	env.advance(20 * time.Millisecond)
 
 	_, state := e.Ttl(key)
 	assert.Equal(t, storage.ExpiryMissing, state)

@@ -90,5 +90,10 @@ missing/expired → `-2`, persistent → `-1`.
   `time.Now()`.
 - Expiration comparison (`now.After(expiresAt)`) stays unchanged in this feature
   so existing semantics are preserved; later features may revisit edge cases.
+- Because a frozen fake clock makes `now == expiresAt` live under that
+  comparison, `Expire` eagerly deletes the key for `ttl <= 0`. This preserves
+  the existing `ExpireNonPositiveDeletes` contract deterministically and
+  matches Redis non-positive `EXPIRE` removal; positive TTLs still set
+  `expiresAt = clock.Now().Add(ttl)`.
 - `Plan.md` lists Clock as the recommended first step alongside `PTTL`; the
   feature itself is independent and can land before `PTTL`.

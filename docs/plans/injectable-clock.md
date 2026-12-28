@@ -9,7 +9,7 @@ advance and concurrency tests.
 **Test contract:** Fake clock returns deterministic `Now()`; `Advance` moves it
 forward; concurrent `Now`/`Advance` is race-free; system clock close to wall
 time.
-**Status:** PLANNED (not yet implemented)
+**Status:** DONE (implemented)
 
 ## Slice 2: Inject clock into MapEngine
 **Goal:** Route all expiration time reads in `MapEngine` through an injected
@@ -20,7 +20,7 @@ functional option/constructor for test clock; [MODIFY]
 `internal/storage/mapengine/map_engine_test.go` — clock injection test.
 **Test contract:** Default constructor still uses system time; injected fake
 clock drives expiry; existing mapengine tests pass.
-**Status:** PLANNED (not yet implemented)
+**Status:** DONE (implemented)
 
 ## Slice 3: Deterministic TTL contract tests
 **Goal:** Convert TTL contract cases from sleeps to fake-clock advancement
@@ -32,7 +32,7 @@ contract runner or test helper; [MODIFY]
 **Test contract:** All existing TTL contract subtests pass without `time.Sleep`
 (or with negligible fallback only for non-clock implementations); boundary tests
 before/at/after deadline pass.
-**Status:** PLANNED (not yet implemented)
+**Status:** DONE (implemented)
 
 ## Dependencies
 - No implementation dependency; Slice 2 depends on Slice 1, Slice 3 on Slice 2.

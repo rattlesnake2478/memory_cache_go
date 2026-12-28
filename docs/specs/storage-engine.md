@@ -90,11 +90,12 @@ type Engine interface {
   - If the physically present entry is already expired, deletes it and returns
     `true` (the handler calls this a successful EXPIRE while removing the stale
     entry).
-  - Otherwise sets `expiresAt = time.Now().Add(ttl)` and returns `true`.
-  - Overwrites any previous TTL. `ttl <= 0` sets an expiry at/before now; the
-    key becomes logically expired and is physically removed on a later
-    expiry-aware operation (or when `Get`/`Expire`/`Exists`/`Persist`/`Ttl`/
-    `Keys` touches it).
+  - For `ttl > 0`, sets `expiresAt = clock.Now().Add(ttl)` using the engine's
+    injected clock and returns `true`.
+  - Overwrites any previous TTL. For `ttl <= 0` on a live key, eagerly deletes
+    the key and returns `true` (Redis `EXPIRE 0`/negative also removes the
+    key). This keeps non-positive TTL behavior deterministic under a frozen
+    fake clock while the positive-TTL boundary comparison stays unchanged.
 - `Exists(keys...)`:
   - Uses write `Lock` because it may delete expired entries.
   - Counts each argument occurrence that is live; duplicates of a live key are
@@ -144,7 +145,7 @@ Probed against shared Redis (`redis-cli -h redis`) with namespaced keys:
 | `PERSIST` no TTL / expiring / missing | `0` / `1` / `0` | matches |
 | `TTL` missing / persistent / leaving | `-2` / `-1` / integer seconds | matches after handler conversion |
 | `EXPIRE` on missing key | `0` | `false` → 0 |
-| `EXPIRE` non-positive on live key | `1`, key removed | `true`, key logically expired and lazily removed |
+| `EXPIRE` non-positive on live key | `1`, key removed | `true`, key eagerly deleted |
 | `DEL` on logically expired key | `0` (probe after PEXPIRE 1 + sleep) | `1` because `Del` counts physical presence |
 | `EXPIRE` on logically expired key | `0` (probe after PEXPIRE 1 + sleep) | `1` because `Expire` deletes stale physical entry and returns true |
 | `KEYS` ordering | unspecified | unspecified map iteration order |
@@ -155,11 +156,12 @@ active reaper exists, and `Del`/`Expire` check physical presence. `Keys`,
 
 ## Acceptance criteria
 - `MapEngine` satisfies `storage.Engine` structurally and passes the full
-  `storagetest.RunContractTests` suite.
+  `storagetest.RunContractTests` and `storagetest.RunContractTestsWithClock`
+  suites.
 - Every contract case passes under `go test -race ./...`.
 - `Set` clears TTL; `Get` returns defensive copies; `Set`/`Keys` defend against
-  caller mutation of keys/values; `Expire(0)` and negative TTL cause the key to
-  disappear on subsequent reads.
+  caller mutation of keys/values; `Expire(0)` and negative TTL eagerly delete a
+  live key.
 - `Exists` counts duplicate live arguments and excludes expired keys.
 - `Persist` removes TTL only for a live expiring key.
 - `Ttl` reports missing/persistent/expiring states and removes expired keys.
@@ -171,19 +173,26 @@ active reaper exists, and `Del`/`Expire` check physical presence. `Keys`,
 
 ## Tests
 - `internal/storage/mapengine/contract_test.go`: `TestMapEngineContract`
-  (runs `storagetest.RunContractTests` with `mapengine.New`).
+  (runs `storagetest.RunContractTestsWithClock` with
+  `mapengine.New(mapengine.WithClock(clock))`) and
+  `TestMapEngineLegacyContract` (runs `storagetest.RunContractTests` with
+  `mapengine.New()` and the real-clock fallback).
 - `internal/storage/storagetest/contract.go` subtests: `GetMissing`, `SetGet`,
   `SetOverwrite`, `SetEmptyValue`, `KeysEmpty`, `KeysPatterns`,
   `KeysExcludeExpired`, `KeysCopyOutput`, `BinaryKey`, `Del`, `DelMissing`,
   `DelMultiple`, `DelDuplicateKeys`, `DelNoKeys`,
   `ExpireThenGetAfterDeadline`, `ExpireMissing`,
-  `ExpireNonPositiveDeletes`, `ExpireResetsTTL`, `ExistsMissing`,
-  `ExistsCountsLiveKeys`, `ExistsExcludesExpired`, `PersistMissing`,
-  `PersistPersistent`, `PersistRemovesTTL`, `PersistExpired`, `TTLMissing`,
-  `TTLPersistent`, `TTLExpiring`, `TTLExpiredRemovesKey`, `SetClearsTTL`,
-  `Len`, `SetCopiesInput`, `SetCopiesKey`, `GetCopiesOutput`.
+  `ExpireNonPositiveDeletes`, `ExpireResetsTTL`, `ExpireBoundary`,
+  `ExistsMissing`, `ExistsCountsLiveKeys`, `ExistsExcludesExpired`,
+  `PersistMissing`, `PersistPersistent`, `PersistRemovesTTL`, `PersistExpired`,
+  `TTLMissing`, `TTLPersistent`, `TTLExpiring`, `TTLExpiredRemovesKey`,
+  `SetClearsTTL`, `Len`, `SetCopiesInput`, `SetCopiesKey`, `GetCopiesOutput`.
 - `internal/storage/mapengine/map_engine_test.go`: `TestConcurrentAccess`,
-  `TestConcurrentSameKey`.
+  `TestConcurrentSameKey`, `TestDefaultConstructorUsesSystemClock`,
+  `TestWithClockControlsExpiration`, `TestConstructorOptionEdgeCases`,
+  `TestConcurrentFakeClockAndStorageOperations`.
+- `internal/storage/clock_test.go`: `TestFakeClockNowAndAdvance`,
+  `TestFakeClockConcurrentAccess`, `TestSystemClockUsesWallTime`.
 - `internal/storage/mapengine/map_engine_fuzz_test.go`:
   `FuzzSetGetInvariant`, `FuzzSetCopiesInput`, `FuzzGetCopiesOutput`,
   `FuzzOperationsSequence`.
@@ -206,7 +215,10 @@ active reaper exists, and `Del`/`Expire` check physical presence. `Keys`,
   statement that cleanup is lazy is accurate, including `Len`/`Del` visibility
   of physically present expired entries (the README does not spell out that
   nuance).
-- Using `time.Now()` directly (no injected clock) is accepted; timing tests in
-  the contract suite rely on small sleeps.
+- Production storage uses the injected `storage.Clock` (default
+  `storage.SystemClock`); deterministic tests use `storage.FakeClock` through
+  `storagetest.RunContractTestsWithClock`. The legacy `RunContractTests` runner
+  remains for implementations without an injectable clock and falls back to
+  short real sleeps.
 - `Del`/`Expire` on physically present expired entries returning `1` is accepted
   current behavior, not a hidden Redis-compatible claim.

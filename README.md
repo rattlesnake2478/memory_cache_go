@@ -167,7 +167,9 @@ go test -fuzz=FuzzMatch -fuzztime=30s ./internal/glob
 
 The RESP parser and key matcher are fuzzed for malformed input. The storage
 engine is verified against a common contract (`storagetest.RunContractTests`),
-so future implementations can be checked for compatibility.
+so future implementations can be checked for compatibility. Implementations
+with an injectable clock use `storagetest.RunContractTestsWithClock` to run TTL
+contract cases deterministically without real sleeps.
 
 ## License
 BSD 3-Clause. See [LICENSE](LICENSE).

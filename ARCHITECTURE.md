@@ -156,7 +156,8 @@ Semantics:
 - `Get` returns a copy of the value; a missing key yields `ok=false`.
 - `Del` removes physically present keys and returns their count, even if the
   TTL has already expired.
-- `Expire` sets the absolute `expiresAt = time.Now() + ttl`.
+- `Expire` sets the absolute `expiresAt = clock.Now() + ttl` using the
+  `MapEngine`'s injected `storage.Clock` (a `storage.SystemClock` by default).
 - `Expire` with `ttl <= 0` logically makes the key expired; physical removal
   happens lazily on the next `Get`/`Expire`.
 - `Len` returns the physical record count and may include lazily expired keys.
@@ -263,7 +264,8 @@ go vet ./...         # passes
 - Protocol change: `internal/protocol/resp2`; the command layer must not know
   about TCP.
 - New storage implementation: implement `storage.Engine` and run
-  `storagetest.RunContractTests`.
+  `storagetest.RunContractTestsWithClock` (clock-injectable) or
+  `storagetest.RunContractTests` (real-clock fallback).
 - Sharding/eviction/active TTL: a separate layer or a new `Engine`
   implementation, then wiring in `main`.
 - Metrics, authentication, RESP3, persistence, and pub/sub are not present.

@@ -15,8 +15,22 @@ type entry struct {
 }
 
 type MapEngine struct {
-	data map[string]entry
-	mu   sync.RWMutex
+	data  map[string]entry
+	mu    sync.RWMutex
+	clock storage.Clock
+}
+
+// Option configures a MapEngine during construction.
+type Option func(*MapEngine)
+
+// WithClock sets the time source used for expiration checks. A nil clock is
+// ignored, leaving the default system clock in place.
+func WithClock(clock storage.Clock) Option {
+	return func(e *MapEngine) {
+		if clock != nil {
+			e.clock = clock
+		}
+	}
 }
 
 func expired(e entry, now time.Time) bool {
@@ -29,8 +43,14 @@ func copyBytes(src []byte) []byte {
 	return copied
 }
 
-func New() *MapEngine {
-	return &MapEngine{data: make(map[string]entry)}
+func New(opts ...Option) *MapEngine {
+	e := &MapEngine{data: make(map[string]entry), clock: storage.SystemClock{}}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(e)
+		}
+	}
+	return e
 }
 
 func (e *MapEngine) Get(key []byte) (value []byte, ok bool) {
@@ -47,7 +67,7 @@ func (e *MapEngine) Get(key []byte) (value []byte, ok bool) {
 	}
 
 	// Slow path - check expiry
-	now := time.Now()
+	now := e.clock.Now()
 	if expired(val, now) {
 		e.mu.Lock()
 		val, ok := e.data[string(key)]
@@ -88,13 +108,18 @@ func (e *MapEngine) Expire(key []byte, ttl time.Duration) (ok bool) {
 		return ok
 	}
 
-	now := time.Now()
-	if expired(value, now) {
+	if ttl <= 0 {
 		delete(e.data, string(key))
-		return ok
+		return true
 	}
 
-	value.expiresAt = time.Now().Add(ttl)
+	now := e.clock.Now()
+	if expired(value, now) {
+		delete(e.data, string(key))
+		return true
+	}
+
+	value.expiresAt = now.Add(ttl)
 	e.data[string(key)] = value
 
 	return true
@@ -104,7 +129,7 @@ func (e *MapEngine) Exists(keys ...[]byte) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	count := 0
-	now := time.Now()
+	now := e.clock.Now()
 	for _, key := range keys {
 		value, ok := e.data[string(key)]
 		if !ok {
@@ -127,7 +152,7 @@ func (e *MapEngine) Persist(key []byte) bool {
 	if !ok {
 		return false
 	}
-	if expired(value, time.Now()) {
+	if expired(value, e.clock.Now()) {
 		delete(e.data, string(key))
 		return false
 	}
@@ -154,7 +179,7 @@ func (e *MapEngine) Ttl(key []byte) (remaining time.Duration, state storage.Expi
 		return time.Duration(0), storage.ExpiryPersistent
 	}
 
-	now := time.Now()
+	now := e.clock.Now()
 	if expired(value, now) {
 		delete(e.data, string(key))
 		return time.Duration(0), storage.ExpiryMissing
@@ -168,7 +193,7 @@ func (e *MapEngine) Keys(pattern []byte) [][]byte {
 	defer e.mu.Unlock()
 
 	result := make([][]byte, 0)
-	now := time.Now()
+	now := e.clock.Now()
 	patternS := string(pattern)
 	for key, value := range maps.All(e.data) {
 		if expired(value, now) {
